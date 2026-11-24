@@ -1,0 +1,547 @@
+@startuml PayLinkDomainModel
+ title PayLink - Domain Class Diagram v0.4
+ skinparam classAttributeIconSize 0
+ skinparam packageStyle rectangle
+ hide circle
+
+package "Accounts and Wallet" {
+ abstract class Account {
+   - accountId : UUID
+   - fullName : String
+   - phoneNumber : String
+   - email : String
+   - isBlocked : Boolean
+   - blockedUntil : DateTime [0..1]
+   + block()
+   + unblock()
+ }
+ abstract class WalletOwner
+ class Customer {
+   - verificationLevel : VerificationLevel
+   + upgradeVerification()
+ }
+ class Agent
+ class StaffAccount {
+   - role : StaffRole
+ }
+ enum VerificationLevel {
+   BASIC
+   VERIFIED
+ }
+ enum StaffRole {
+   ADMIN
+   SUPPORT
+ }
+ class Wallet {
+   - walletId : UUID
+   - currency : String
+   - /availableBalance : Decimal
+   - /heldBalance : Decimal
+   + calculateAvailableBalance() : Decimal
+   + calculateHeldBalance() : Decimal
+   + hasSufficientFunds(amount : Decimal) : Boolean
+   + topUp(amount : Decimal)
+   + holdFunds(amount : Decimal) : FundHold
+   + captureHold(hold : FundHold)
+   + releaseHold(hold : FundHold)
+ }
+ class LedgerEntry {
+   - entryId : UUID
+   - entryType : LedgerEntryType
+   - availableDelta : Decimal
+   - heldDelta : Decimal
+   - createdAt : DateTime
+   - reason : String
+ }
+ enum LedgerEntryType {
+   TOP_UP
+   HOLD
+   CAPTURE
+   RELEASE
+   COMMISSION
+ }
+ class FundHold {
+   - holdId : UUID
+   - amount : Decimal
+   - status : HoldStatus
+   - createdAt : DateTime
+   - resolvedAt : DateTime [0..1]
+ }
+ enum HoldStatus {
+   ACTIVE
+   CAPTURED
+   RELEASED
+ }
+ class TopUp {
+   - topUpId : UUID
+   - amount : Decimal
+   - method : TopUpMethod
+   - createdAt : DateTime
+ }
+ enum TopUpMethod {
+   SIMULATED_CARD
+   AGENT_CASH
+ }
+ Account <|-- WalletOwner
+ Account <|-- StaffAccount
+ WalletOwner <|-- Customer
+ WalletOwner <|-- Agent
+ WalletOwner "1" -- "1" Wallet : owns
+ Wallet "1" -- "0..*" LedgerEntry : records
+ Wallet "1" -- "0..*" FundHold : reserves
+ Wallet "1" -- "0..*" TopUp : receives
+ Agent "0..1" -- "0..*" TopUp : cash agent
+ TopUp "0..1" -- "1" LedgerEntry : generates
+}
+
+package "Biller Catalog" {
+ class Biller {
+   - billerId : UUID
+   - name : String
+   - isActive : Boolean
+   + activate()
+   + disable()
+ }
+ class BillerService {
+   - serviceId : UUID
+   - name : String
+   - serviceType : ServiceType
+   - minimumAmount : Decimal
+   - maximumAmount : Decimal
+   - isActive : Boolean
+   + activate()
+   + disable()
+   + validateAmount(amount : Decimal) : Boolean
+ }
+ enum ServiceType {
+   ELECTRICITY
+   WATER
+   MOBILE_TOP_UP
+   INTERNET
+ }
+ class RequiredInputField {
+   - fieldName : String
+   - isRequired : Boolean
+ }
+ class BillInquiry <<value object>> {
+   - inputValues : Map
+   - billAmount : Decimal
+   - serviceFee : Decimal
+   - /totalAmount : Decimal
+   - inquiryTime : DateTime
+   + calculateTotal() : Decimal
+ }
+ Biller "1" -- "0..*" BillerService : offers
+ BillerService "1" *-- "0..*" RequiredInputField : requires
+ BillerService "1" -- "0..*" BillInquiry : queried through
+}
+
+package "Payment Processing" {
+ class Payment {
+   - paymentId : UUID
+   - reference : String
+   - idempotencyKey : String
+   - billerReference : String [0..1]
+   - billInputs : Map
+   - amount : Decimal
+   - serviceFee : Decimal
+   - /totalAmount : Decimal
+   - status : PaymentStatus
+   - failureReason : String [0..1]
+   - createdAt : DateTime
+   - updatedAt : DateTime
+   - sentAt : DateTime [0..1]
+   - acceptedAt : DateTime [0..1]
+   - callbackDeadline : DateTime [0..1]
+   - unknownAt : DateTime [0..1]
+   + calculateTotal() : Decimal
+   + markFundsHeld()
+   + markSentToBiller()
+   + recordBillerReference(reference : String)
+   + recordAccepted(at : DateTime, deadline : DateTime)
+   + markUnknown()
+   + complete()
+   + fail(reason : String)
+   + reject(reason : String)
+   + markRefunded()
+ }
+ enum PaymentStatus {
+   Initiated
+   FundsHeld
+   SentToBiller
+   Completed
+   Failed
+   Unknown
+   Rejected
+   Refunded
+ }
+ class PaymentStatusHistory {
+   - historyId : UUID
+   - previousStatus : PaymentStatus [0..1]
+   - newStatus : PaymentStatus
+   - changedAt : DateTime
+   - reason : String
+ }
+ Payment "1" *-- "1..*" PaymentStatusHistory : history
+}
+
+package "Biller Integration" {
+ interface BillerAdapter {
+   + inquire(inputs : Map) : Decimal
+   + submitPayment(payment : Payment) : BillerPaymentResponse
+   + queryPayment(paymentReference : String, billerReference : String [0..1]) : BillerPaymentResponse
+ }
+ ' Concrete adapters and callback parsing are in architecture-integration.md.
+ enum BillerOutcome {
+   ACCEPTED
+   CONFIRMED
+   REFUSED
+   NO_RESPONSE
+ }
+ class BillerPaymentResponse <<value object>> {
+   - outcome : BillerOutcome
+   - billerReference : String [0..1]
+   - refusalCode : String [0..1]
+   - refusalReason : String [0..1]
+ }
+ class BillerCallback <<value object>> {
+   - paymentReference : String [0..1]
+ }
+ class BillerInteraction {
+   - interactionId : UUID
+   - interactionType : InteractionType
+   - isDuplicate : Boolean
+   - occurredAt : DateTime
+ }
+ enum InteractionType {
+   SUBMISSION
+   STATUS_QUERY
+   CALLBACK
+ }
+ BillerPaymentResponse <|-- BillerCallback
+ BillerAdapter ..> BillerPaymentResponse : returns
+ BillerInteraction "1" *-- "1" BillerPaymentResponse : response
+}
+
+package "Fees and Commissions" {
+ class FeeRule {
+   - ruleId : UUID
+   - ruleType : FeeType
+   - fixedAmount : Decimal [0..1]
+   - percentageRate : Decimal [0..1]
+   - minimumFee : Decimal [0..1]
+   - tierThreshold : Decimal [0..1]
+   - lowerTierFee : Decimal [0..1]
+   - upperTierFee : Decimal [0..1]
+   + calculateFee(amount : Decimal) : Decimal
+ }
+ enum FeeType {
+   FIXED
+   PERCENTAGE
+   TIERED
+ }
+ class Promotion {
+   - promotionId : UUID
+   - startDate : DateTime
+   - endDate : DateTime
+   + isActiveAt(time : DateTime) : Boolean
+ }
+ class Commission {
+   - commissionId : UUID
+   - rate : Decimal
+   - amount : Decimal
+   - creditedAt : DateTime
+   {static} + calculate(serviceFee : Decimal, configuredRate : Decimal) : Decimal
+ }
+ class FeeIncome {
+   - incomeId : UUID
+   - amount : Decimal
+   - recordedAt : DateTime
+ }
+}
+
+package "Fraud Checks" {
+ class PaymentPolicy {
+   - basicDailyLimit : Decimal = 5000
+   - verifiedDailyLimit : Decimal = 30000
+   - minimumPayment : Decimal = 5
+   - maximumPayment : Decimal = 10000
+   - maximumPaymentsPerWindow : Integer = 5
+   - velocityWindowSeconds : Integer = 60
+   - blockDurationMinutes : Integer = 10
+   + checkSinglePaymentLimit(amount : Decimal) : Boolean
+   + checkDailyLimit(payment : Payment) : Boolean
+   + checkVelocity(initiator : WalletOwner) : Boolean
+   + checkBlockedAccount(account : Account) : Boolean
+ }
+}
+
+package "Notifications" {
+ class Notification {
+   - notificationId : UUID
+   - channel : NotificationChannel
+   - message : String
+   - status : NotificationStatus
+   - retryCount : Integer
+   - createdAt : DateTime
+   - sentAt : DateTime [0..1]
+   + markSent()
+   + retry()
+   + markUndelivered()
+ }
+ enum NotificationChannel {
+   SMS
+   EMAIL
+   PUSH
+ }
+ enum NotificationStatus {
+   PENDING
+   SENT
+   UNDELIVERED
+ }
+ class NotificationTemplate {
+   - templateId : UUID
+   - channel : NotificationChannel
+   - eventType : String
+   - body : String
+ }
+ NotificationTemplate "0..1" -- "0..*" Notification : renders
+}
+
+package "Reconciliation" {
+ class SettlementFile {
+   - settlementId : UUID
+   - fileName : String
+   - businessDate : Date
+   - contentHash : String
+   - receivedAt : DateTime
+ }
+ class SettlementEntry {
+   - entryId : UUID
+   - lineNo : Integer
+   - paymentReference : String [0..1]
+   - billerReference : String [0..1]
+   - amount : Decimal
+ }
+ class ReconciliationReport {
+   - reportId : UUID
+   - generatedAt : DateTime
+   + generate()
+ }
+ class ReconciliationDifference {
+   - differenceId : UUID
+   - description : String
+   - detectedAt : DateTime
+ }
+ SettlementFile "1" *-- "0..*" SettlementEntry : contains
+ SettlementFile "1..*" -- "0..*" ReconciliationReport : input
+ ReconciliationReport "1" *-- "0..*" ReconciliationDifference : identifies
+}
+
+package "Auditing" {
+ class AuditRecord {
+   - auditId : UUID
+   - actorReference : String
+   - action : String
+   - targetReference : String
+   - reason : String
+   - timestamp : DateTime
+ }
+}
+
+' Cross-module associations
+Customer "1" -- "0..*" Payment : beneficiary
+WalletOwner "1" -- "0..*" Payment : initiates
+Wallet "1" -- "0..*" Payment : funds
+BillerService "1" -- "0..*" Payment : selected service
+Payment "1" -- "0..1" FundHold : reserves
+Payment "0..1" -- "0..*" LedgerEntry : money movements
+FundHold "0..1" -- "1..*" LedgerEntry : hold movements
+Payment "0..1" -- "0..*" BillerInteraction : history
+Biller "1" -- "0..*" BillerInteraction : source
+BillerAdapter ..> Biller : integrates with
+BillerAdapter ..> Payment
+BillerService "1" -- "1" FeeRule : current rule
+Biller "1" -- "0..*" Promotion : promotions
+Payment "1" -- "0..1" Commission : earns
+Agent "1" -- "0..*" Commission : receives
+Commission "0..1" -- "1" LedgerEntry : credit
+Payment "1" -- "0..1" FeeIncome : generates
+PaymentPolicy ..> Payment
+PaymentPolicy ..> Account
+Payment "1" -- "0..*" Notification : triggers
+PaymentStatusHistory "1" -- "0..*" Notification : triggers event
+Customer "1" -- "0..*" Notification : receives
+Biller "1" -- "0..*" SettlementFile : provides
+Payment "0..1" -- "0..*" ReconciliationDifference : internal record
+SettlementEntry "0..1" -- "0..*" ReconciliationDifference : external record
+Account "0..1" -- "0..*" AuditRecord : actor
+LedgerEntry "0..1" -- "1" AuditRecord : audited by
+FeeIncome "0..1" -- "1" AuditRecord : audited by
+
+note right of Payment
+  PayLink reference is globally unique.
+  Unique (initiatingAccountId, idempotencyKey).
+  Duplicate requests return the original result.
+  A known biller reference is retained for correlation.
+  A biller reference used as a sole lookup key
+  must be unambiguous within that biller.
+  External reference uniqueness: pending contract review.
+  Funding wallet = initiating account's wallet.
+  For self-payment, initiator = beneficiary.
+  For agent payment, initiator is the agent.
+  totalAmount = amount + serviceFee.
+  Allowed transitions only:
+  Initiated -> FundsHeld or Rejected
+  FundsHeld -> SentToBiller
+  SentToBiller -> Completed, Failed or Unknown
+  Unknown -> Completed or Failed
+  Failed -> Refunded
+  Completed, Rejected, Refunded are final.
+  Unknown must never be refunded automatically.
+end note
+
+note right of Wallet
+  Exactly one wallet per Customer or Agent.
+  Staff accounts cannot own wallets.
+  EGP, exact decimal money.
+  Available and held balances are sums
+  of respective ledger deltas.
+  No direct balance overwrite.
+  Both balances must remain nonnegative.
+  Hold creation and ledger append are atomic.
+  Concurrent reservations cannot overspend.
+end note
+
+note bottom of LedgerEntry
+  Append-only records.
+  TOP_UP / COMMISSION: (+amount, 0)
+  HOLD: (-amount, +amount)
+  CAPTURE: (0, -amount)
+  RELEASE: (+amount, -amount)
+end note
+
+note bottom of FundHold
+  Amount equals payment total.
+  Same wallet as payment's funding wallet.
+  Wallet owns capture/release operations.
+  Capture or release at most once, atomically
+  with corresponding ledger and state updates.
+  Complete: capture; Failed -> Refunded: release.
+end note
+
+note bottom of TopUp
+  Agent-cash top-up has a cash agent.
+  Simulated-card top-up has no cash agent.
+end note
+
+note right of BillerAdapter
+  Concrete adapters and integration settings:
+  see architecture-integration.md.
+  Initial timeout, Accepted callback deadline
+  and Unknown retries follow configured policy.
+end note
+
+note right of BillerPaymentResponse
+  Shared normalized response for submission and query.
+  NO_RESPONSE represents timeout, not a refusal.
+  REFUSED includes a meaningful refusal reason;
+  normalize the external error code when available.
+  Record biller reference when provided.
+end note
+
+note right of BillerCallback
+  For TopUpNet: CONFIRMED or REFUSED only.
+  At least one of PayLink paymentReference or
+  inherited billerReference must identify the payment.
+  Biller identity comes from the integration context.
+  If both identifiers exist, they must agree.
+  Unmatched or conflicting callbacks are logged;
+  they must not change payment or wallet state.
+end note
+
+note bottom of BillerInteraction
+  Store one normalized response per handled interaction,
+  including NO_RESPONSE for a timeout.
+  Unmatched callbacks may have no associated Payment.
+  Duplicate callbacks are recorded but do not reapply
+  transitions, ledger movements or commissions.
+  Correlation and terminal-state checks must be atomic
+  with payment and financial updates.
+end note
+
+note bottom of FeeRule
+  Electricity and water: fixed 2.50 EGP.
+  Mobile: 1.5%, minimum 1 EGP.
+  Internet: 2 EGP up to 200 EGP, else 4 EGP.
+  Active biller promotion overrides fee to zero.
+  Draft: one current rule per service; setup-stage
+  optionality remains a team decision.
+  Store charged fee on Payment for history.
+end note
+
+note bottom of Commission
+  Default configurable rate: 40% of service fee.
+  Snapshot the applied rate and amount on completion.
+  Credit only once to the initiating agent's wallet.
+  No commission on failed/rejected payments.
+  FeeIncome represents gross fee; commission
+  is recorded separately.
+end note
+
+note right of PaymentPolicy
+  All defaults are configurable.
+  Daily limit uses amount + serviceFee.
+  Self-payment: apply customer verification limit.
+  Agent-assisted daily limit: OPEN TEAM DECISION.
+  No assumption about the limit owner or agent tier.
+  Velocity checked on initiating account.
+  Count active reservations against the applicable
+  daily limit to prevent concurrent bypass.
+  Day boundary, rounding and single-payment
+  amount basis remain open team decisions.
+  More than 5 payments in 60 seconds:
+  block initiating account for 10 minutes.
+end note
+
+note bottom of Notification
+  Each notification references one status event
+  of the same payment and its beneficiary.
+  Unique (status event, channel).
+  SMS and push on success and failure.
+  Refusal notifications include a clear reason.
+  Failed SMS/email retried 3 times,
+  then marked undelivered.
+  Notification failure does not fail payment.
+end note
+
+note bottom of SettlementFile
+  Deduplicate by (biller, businessDate, contentHash).
+  Identical contents on different dates are valid.
+end note
+
+note bottom of SettlementEntry
+  Proposed normalized settlement contract:
+  at least one nonblank payment or biller reference.
+  Prefer PayLink reference, check source biller.
+  If PayLink reference is absent, fall back to an
+  unambiguous biller-scoped reference.
+  If both supplied, no conflicting matches allowed.
+  Compare bill principal and authoritative period.
+  Unmatched or conflicting records: flag for review.
+  Never guess a match from amount alone.
+end note
+
+note bottom of ReconciliationDifference
+  At least one internal or external record.
+  Flag inconsistent Failed payments for review.
+  Resolve Unknown only on definitive evidence.
+end note
+
+note bottom of AuditRecord
+  Audit all money movements and admin actions.
+  Record who, when and why.
+  Automated actions may use a system actor.
+  Retain financial history; no cascade deletion.
+end note
+@enduml
