@@ -545,7 +545,7 @@ end note
 ' Audit income and commission separately.
 
 
-' IntegrationPolicy behavior and adapter contracts: architecture-integration.md.
+' IntegrationPolicy behavior and adapter contracts: architecture.md, Section 6.
 ' Migration and transaction rules: system_settings
 ' Singleton: CHECK settings_id = 1; seed one row.
 ' Defaults: daily 5000 / 30000; single 5 / 10000 EGP;

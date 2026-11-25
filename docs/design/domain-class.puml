@@ -191,7 +191,7 @@ package "Biller Integration" {
    + submitPayment(payment : Payment) : BillerPaymentResponse
    + queryPayment(paymentReference : String, billerReference : String [0..1]) : BillerPaymentResponse
  }
- ' Concrete adapters and callback parsing are in architecture-integration.md.
+ ' Concrete adapters and callback parsing are in architecture.md, Section 6.
  enum BillerOutcome {
    ACCEPTED
    CONFIRMED
@@ -437,7 +437,7 @@ end note
 
 note right of BillerAdapter
   Concrete adapters and integration settings:
-  see architecture-integration.md.
+  see architecture.md, Section 6.
   Initial timeout, Accepted callback deadline
   and Unknown retries follow configured policy.
 end note
@@ -513,6 +513,9 @@ note bottom of Notification
   Failed SMS/email retried 3 times,
   then marked undelivered.
   Notification failure does not fail payment.
+  Inform the customer when payment enters Unknown
+  and is still being processed.
+  The communication channel remains open.
 end note
 
 note bottom of SettlementFile
