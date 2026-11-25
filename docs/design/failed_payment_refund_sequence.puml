@@ -1,0 +1,116 @@
+@startuml failed_payment_refund_sequence
+title PayLink – Failed Bill Payment: Release of Held Funds (US-12)
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 200
+
+actor "Payer\n(Customer, or Agent\non behalf of Customer)" as USR
+
+box "Payment Processing" #E8F1FB
+  participant "Payment Service" as PS
+  database "Payment Store\n(payments, state/event history)" as PST
+end box
+box "Wallet" #EAF6EA
+  participant "Wallet Service" as WAL
+  database "Ledger\n(append-only)" as LED
+end box
+box "Biller Communication" #FFF4E0
+  participant "Biller Integration" as BI
+  participant "Biller Adapter" as AD
+  participant "Biller\n(ElectroCo / AquaCo / TopUpNet)" as B
+end box
+box "Cross-cutting" #F3EAF8
+  participant "Audit Log" as AUD
+  participant "Notification Service" as NOT
+end box
+
+note over USR, PS
+  Scope: automatic release of a hold after a FAILED bill payment (US-12).
+  This is NOT the refund of a COMPLETED payment requested by the customer
+  and approved by support (US-27): that flow has a human request/approval and
+  is not modelled here (see uml_review.md, question Q2).
+  Precondition: idempotency, validation, limit and fee steps of
+  pay_bill_sequence.puml are done; payment state = Initiated; total = amount + fee.
+end note
+
+== Hold funds before the biller call (US-12) ==
+PS -> WAL : holdFunds(customerWalletId, total, paymentReference)
+WAL -> LED : append HOLD entry (available -total, held +total)
+WAL -> AUD : record(HOLD, who, when, why, paymentReference)
+WAL --> PS : funds held
+PS -> PST : Initiated -> FundsHeld
+
+== Biller call ==
+PS -> PST : FundsHeld -> SentToBiller
+PS -> BI : submit(paymentReference, billerId, serviceId, inputFields, amount)
+BI -> AD : pay(request)
+AD -> B : request (protocol-specific, 10 s timeout)
+
+alt No answer within 10 s (timeout): NOT a failure (US-13)
+  PS -> PST : SentToBiller -> Unknown
+  note over PS, LED
+    Funds REMAIN HELD: no RELEASE entry, no refund, no failure notification.
+    Re-query after 1, 5 and 15 minutes (max 3), then wait for reconciliation.
+    Unknown is never auto-refunded before verification (NFR-3).
+    If Unknown is later VERIFIED as failed, the release steps below start from
+    Unknown -> Failed (A5).
+  end note
+else The biller answers with a failure
+  alt ElectroCo / AquaCo: synchronous refusal
+    B --> AD : failure(reason)
+    AD --> BI : normalized FAILED(reason)
+    BI --> PS : BillerResult(FAILED, reason)
+  else TopUpNet: failure arrives by callback
+    B --> AD : accepted (pending)
+    AD --> BI : PENDING
+    BI --> PS : PENDING (payment stays SentToBiller)
+    PS --> USR : PaymentResult(paymentReference, SentToBiller / pending) (A4)
+    ... TopUpNet processes asynchronously ...
+    B -> BI : callback("failed", reason, paymentReference)
+    BI -> AD : validate and normalize callback
+    AD --> BI : normalized FAILED(reason)
+    BI -> PS : BillerResult(FAILED, reason)
+  end
+
+  group atomic unit (A6): the first valid failure result only
+    PS -> PST : SentToBiller -> Failed\n[only if current state is SentToBiller; reason recorded in event history]
+    PS -> WAL : releaseHeldFunds(paymentReference)
+    WAL -> LED : append RELEASE entry (held -total, available +total)\n[at most one RELEASE per paymentReference]
+    WAL -> AUD : record(RELEASE, who = system, when, why = biller failure + reason, paymentReference)
+    WAL --> PS : funds released to available balance
+    PS -> PST : Failed -> Refunded (final) (see Q2)
+  end
+
+  PS ->> NOT : notifyFailed(customer, paymentReference, reason)\n[sent after the outcome is recorded; never blocks the release]
+  NOT -> NOT : send SMS + push notification
+  opt delivery error
+    loop up to 3 retries
+      NOT -> NOT : retry delivery
+    end
+    opt still failing
+      NOT -> NOT : mark notification Undelivered
+    end
+  end
+
+  alt synchronous biller (ElectroCo / AquaCo)
+    PS --> USR : PaymentResult(paymentReference, failed; held amount released)
+  else TopUpNet
+    note over PS, USR
+      The payer already received the pending result.
+      The failure reaches the payer by notification and transaction history.
+    end note
+  end
+
+  opt TopUpNet repeats the same "failed" callback (US-14)
+    B -> BI : callback("failed", reason, paymentReference) [duplicate]
+    BI -> PS : BillerResult(FAILED, reason)
+    PS -> PST : transition rejected: payment already Refunded (final)
+    PS -> PS : log duplicate callback and ignore it
+    note right of PS
+      No state change and NO second RELEASE entry:
+      the hold is released exactly once.
+    end note
+  end
+end
+@enduml
