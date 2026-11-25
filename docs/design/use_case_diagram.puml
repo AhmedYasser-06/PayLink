@@ -1,0 +1,110 @@
+@startuml use_case_diagram
+title PayLink – Use Case Diagram (Phase 1)
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #FDFDFD
+  BorderColor #444444
+}
+
+actor Customer
+actor Agent
+actor "Support Agent" as Support
+actor Admin
+actor "Biller\n(ElectroCo, AquaCo,\nTopUpNet, NetCo*)" as Biller <<external system>>
+
+rectangle "PayLink System" {
+
+  package "Wallet & Account" {
+    usecase "Register Account" as UC_Register
+    usecase "Upgrade Customer to Verified" as UC_Upgrade
+    usecase "View Wallet & Transaction History" as UC_Wallet
+    usecase "Top Up Wallet" as UC_TopUp
+  }
+
+  package "Bill Payment" {
+    usecase "View Billers & Required Fields" as UC_Billers
+    usecase "Run Bill Inquiry" as UC_Inquiry
+    usecase "Pay Bill from Wallet" as UC_Pay
+    usecase "Pay Bill on Behalf of Customer\n(agent earns commission)" as UC_PayAgent
+    usecase "Receive Payment Notifications" as UC_Notify
+    usecase "Request Refund of Completed Payment" as UC_ReqRefund
+  }
+
+  package "Support & Operations" {
+    usecase "Search Payment & History by Reference" as UC_Search
+    usecase "Block / Unblock Account" as UC_Block
+    usecase "Review & Approve Refund" as UC_Approve
+    usecase "Reconcile Payments with Settlement File" as UC_Recon
+  }
+
+  package "Administration" {
+    usecase "Manage Billers & Services" as UC_Catalog
+    usecase "Update Fees & Limits" as UC_Config
+    usecase "View Daily Totals" as UC_Totals
+  }
+}
+
+' ---- Customer ----
+Customer -- UC_Register
+Customer -- UC_Wallet
+Customer -- UC_TopUp
+Customer -- UC_Billers
+Customer -- UC_Inquiry
+Customer -- UC_Pay
+Customer -- UC_Notify
+Customer -- UC_ReqRefund
+
+' ---- Agent ----
+Agent -- UC_TopUp
+Agent -- UC_PayAgent
+
+' ---- Support Agent ----
+Support -- UC_Search
+Support -- UC_Block
+Support -- UC_Approve
+Support -- UC_Recon
+
+' ---- Admin ----
+Admin -- UC_Upgrade
+Admin -- UC_Catalog
+Admin -- UC_Config
+Admin -- UC_Totals
+
+' ---- External billers (secondary actor) ----
+Biller -- UC_Inquiry
+Biller -- UC_Pay
+Biller -- UC_Recon
+
+' ---- Generalization: agent payment is a specialised Pay Bill ----
+UC_PayAgent --|> UC_Pay
+
+note right of UC_Upgrade
+  A1: US-02 names no actor for the upgrade;
+  Admin is assumed (question Q1).
+end note
+
+note right of UC_Config
+  A2: promotion windows (US-16) are assumed
+  to be configured here.
+end note
+
+note bottom of UC_Pay
+  Idempotency, limits, velocity, fee, hold, biller call,
+  timeout/Unknown handling, callbacks, capture, audit and
+  retries are system rules realised INSIDE this use case
+  (see the sequence and state diagrams). They are not
+  separate user goals, so no <<include>> / <<extend>> is used.
+end note
+
+note bottom of UC_Approve
+  US-27 refund of a COMPLETED payment. This is a different
+  flow from the automatic release of held funds after a
+  failed bill payment (US-12), which has no actor.
+end note
+
+note bottom of Biller
+  * NetCo (daily batch CSV) is optional (US-15).
+end note
+@enduml

@@ -1,0 +1,142 @@
+@startuml pay_bill_sequence
+title PayLink – Pay a Bill (successful flow; synchronous and asynchronous billers)
+autonumber
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 200
+
+actor "Payer\n(Customer, or Agent\non behalf of Customer)" as USR
+
+box "Payment Processing" #E8F1FB
+  participant "Payment Service" as PS
+  participant "Risk & Limits" as RISK
+  participant "Fee Service" as FEE
+  database "Payment Store\n(payments, idempotency keys,\nstate/event history)" as PST
+end box
+box "Wallet" #EAF6EA
+  participant "Wallet Service" as WAL
+  database "Ledger\n(append-only)" as LED
+end box
+box "Biller Communication" #FFF4E0
+  participant "Biller Integration" as BI
+  participant "Biller Adapter" as AD
+  participant "Biller\n(ElectroCo / AquaCo / TopUpNet)" as B
+end box
+box "Cross-cutting" #F3EAF8
+  participant "Audit Log" as AUD
+  participant "Notification Service" as NOT
+end box
+
+note over USR, PS
+  Precondition: bill inquiry done (US-08); the payer has seen bill amount, fee and total.
+  Failure / timeout paths: see failed_payment_refund_sequence.puml and payment_state_diagram.puml.
+  A6: every state change below is committed atomically with its ledger entry.
+  A11: audit records are written synchronously with the money movement.
+end note
+
+USR -> PS : submitPayment(billerId, serviceId, inputFields, amount, idempotencyKey, initiatedBy)
+
+== 1. Idempotency and payment reference (US-09, US-10) ==
+PS -> PST : createIfAbsent(idempotencyKey)\n[new unique paymentReference, state = Initiated]
+PST --> PS : NEW(paymentReference)  or  EXISTING(payment, original result)
+break idempotency key already used (retry / duplicate request)
+  PS --> USR : original result (no new payment, no hold, no charge)
+end
+
+== 2. Validation, limits and fraud checks (US-07, US-18, US-19) ==
+PS -> PS : validate biller/service is active and required input fields are present
+PS -> RISK : check(payer account, amount)
+RISK --> PS : PASS or FAIL(reason)\n[single limit 5-10,000 EGP; daily limit 5,000 basic / 30,000 verified;\nvelocity > 5 payments in 60 s => block account 10 min; account not blocked]
+break validation or any risk check fails
+  PS -> PST : Initiated -> Rejected (final) (A3)
+  PS --> USR : rejected(clear reason)
+end
+
+== 3. Fee calculation (US-16) ==
+PS -> FEE : calculateFee(billerId, serviceId, amount, now)
+FEE --> PS : fee [active promotion => 0; else fixed / 1.5% min 1 / tiered]
+PS -> PS : total = amount + fee (exact decimal) (A7)
+
+== 4. Hold funds BEFORE contacting the biller (US-05, US-12) ==
+PS -> WAL : holdFunds(customerWalletId, total, paymentReference)
+WAL -> LED : append HOLD entry only if ledger-derived available >= total\n(check and append are one atomic operation; NFR-1)
+LED --> WAL : HELD or INSUFFICIENT
+break insufficient available balance
+  WAL --> PS : insufficient funds
+  PS -> PST : Initiated -> Rejected (final) (A3)
+  PS --> USR : rejected(insufficient funds)
+end
+WAL -> AUD : record(HOLD, who, when, why, paymentReference)
+WAL --> PS : funds held (available -total, held +total)
+PS -> PST : Initiated -> FundsHeld
+
+== 5. Send to biller (US-15) ==
+PS -> PST : FundsHeld -> SentToBiller
+PS -> BI : submit(paymentReference, billerId, serviceId, inputFields, amount)
+BI -> AD : pay(request) [adapter selected from biller configuration]
+
+alt ElectroCo (REST/JSON) or AquaCo (SOAP-style XML): synchronous answer within 10 s
+  AD -> B : request (JSON or SOAP XML)
+  B --> AD : success
+  AD --> BI : normalized SUCCESS(billerRef)
+  BI --> PS : BillerResult(SUCCESS, billerRef)
+else TopUpNet (async REST/JSON): result arrives later by callback
+  AD -> B : POST request (JSON)
+  B --> AD : accepted (pending)
+  AD --> BI : PENDING
+  BI --> PS : PENDING (payment stays SentToBiller; nothing captured yet)
+  PS --> USR : PaymentResult(paymentReference, SentToBiller / pending) (A4)
+  ... TopUpNet processes asynchronously; no response is awaited ...
+  B -> BI : callback("success", paymentReference)
+  BI -> AD : validate and normalize callback
+  AD --> BI : normalized SUCCESS(billerRef)
+  BI -> PS : BillerResult(SUCCESS, billerRef)
+end
+
+== 6. Complete and capture held funds (US-05, US-11, US-17) ==
+group atomic unit (A6)
+  PS -> PST : SentToBiller -> Completed (final)\n[only if current state is SentToBiller]
+  PS -> WAL : captureHeldFunds(paymentReference)
+  WAL -> LED : append CAPTURE entry (held -total)
+  WAL -> AUD : record(CAPTURE, who, when, why, paymentReference)
+  opt payment was initiated by an Agent (US-17)
+    PS -> WAL : creditCommission(agentWalletId, 40% of fee) (A8)
+    WAL -> LED : append COMMISSION entry (agent available +40% of fee)
+    WAL -> AUD : record(COMMISSION, who, when, why, paymentReference)
+  end
+end
+
+== 7. Notification (US-22, US-23) ==
+PS ->> NOT : notifyCompleted(customer, paymentReference)\n[sent after the outcome is recorded; never blocks the payment]
+NOT -> NOT : send SMS + push notification
+opt delivery error
+  loop up to 3 retries
+    NOT -> NOT : retry delivery
+  end
+  opt still failing
+    NOT -> NOT : mark notification Undelivered (completed payment unaffected)
+  end
+end
+
+== 8. Result to payer ==
+alt synchronous biller (ElectroCo / AquaCo)
+  PS --> USR : PaymentResult(paymentReference, Completed)
+else TopUpNet
+  note over PS, USR
+    The payer already received the pending result in step 5.
+    The final outcome reaches the payer by notification and
+    in transaction history (US-03, US-22).
+  end note
+end
+
+opt TopUpNet sends the same "success" callback again (US-14)
+  B -> BI : callback("success", paymentReference) [duplicate]
+  BI -> PS : BillerResult(SUCCESS, billerRef)
+  PS -> PST : transition rejected: payment already Completed (final)
+  PS -> PS : log duplicate callback and ignore it
+  note right of PS
+    No state change, no CAPTURE or COMMISSION entry,
+    no second notification.
+  end note
+end
+@enduml

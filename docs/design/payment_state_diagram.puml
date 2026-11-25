@@ -1,0 +1,75 @@
+@startuml payment_state_diagram
+title PayLink – Payment Lifecycle (State Machine)
+hide empty description
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #FDFDFD
+  BorderColor #444444
+  BackgroundColor<<final>> #E4E4E4
+}
+
+state Initiated : payment record exists, unique reference assigned\nno funds moved yet
+state FundsHeld : HOLD recorded in ledger (amount + fee)\nbiller not yet contacted
+state SentToBiller : awaiting biller outcome\n(synchronous answer, or TopUpNet callback)
+state Unknown <<unknown>> : funds remain HELD\nnever auto-refunded
+state Failed : biller failure recorded\nheld funds not yet released
+state Completed <<final>> : biller success; held funds captured
+state Rejected <<final>> : refused before any funds were held
+state Refunded <<final>> : held funds released to available balance
+
+Unknown : entry / schedule re-query attempt 1 (1 min)
+Unknown : requeryInconclusive [attempt < 3] / schedule next re-query (5 min, then 15 min) (A9)
+Unknown : requeryInconclusive [attempt = 3] / stop retrying and wait for reconciliation
+
+[*] --> Initiated : paymentRequested [new idempotency key]\n/ assign unique reference
+
+Initiated --> Rejected : validationOrRiskCheckFailed\n(invalid request, limit, velocity, blocked account) (A3)
+Initiated --> Rejected : insufficientFunds (A3)
+Initiated --> FundsHeld : checksPassed [available >= total]\n/ append HOLD ledger entry
+
+FundsHeld --> SentToBiller : requestSentToBiller
+
+SentToBiller --> Completed : billerSuccess\n(sync answer or first success callback)\n/ append CAPTURE; credit commission if agent-initiated
+SentToBiller --> Failed : billerFailure\n(sync refusal or first failed callback)
+SentToBiller --> Unknown : billerTimeout [no answer within 10 s] (Q4)
+
+Unknown --> Completed : verifiedSuccess (A5)\n/ append CAPTURE; credit commission if agent-initiated
+Unknown --> Failed : verifiedFailure (A5)
+
+Failed --> Refunded : failureRecorded\n/ append RELEASE ledger entry (held -> available)
+
+Completed --> [*]
+Rejected --> [*]
+Refunded --> [*]
+
+note right of Initiated
+  Same idempotency key again (any state): no new payment,
+  no state change; the original result is returned (US-10).
+end note
+
+note bottom of SentToBiller
+  Duplicate or late callbacks are ignored and logged:
+  no state change, no ledger entry (US-14).
+  Only the first valid result is applied.
+end note
+
+note right of Unknown
+  Verified = confirmed by re-query, or a callback,
+  or support-reviewed reconciliation (A5, Q5).
+  Reconciliation differences are flagged, not applied
+  blindly (Decision 4).
+end note
+
+note left of Completed
+  CONFLICT (Q2): US-11 makes Completed final, but US-27 refunds
+  completed payments. Completed -> Refunded is deliberately
+  NOT drawn until Person 1 clarifies.
+end note
+
+legend right
+  Final (US-11): Completed, Rejected, Refunded. Failed is transient.
+  Notifications (US-22, US-23) and audit records (US-25) are side effects
+  of transitions, not states.
+  (A#) = assumption, (Q#) = open question: see uml_review.md
+end legend
+@enduml
