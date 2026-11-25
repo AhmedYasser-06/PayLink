@@ -49,6 +49,7 @@ npm test
 - [Architecture](docs/architecture.md)
 - [Design diagrams (PlantUML)](docs/design/)
 - [Prompt log](docs/prompt-log.md)
+- [Phase 1 report (PDF)](docs/PayLink-Phase1-Report.pdf)
 
 ## Workflow
 
