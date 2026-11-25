@@ -29,13 +29,13 @@ rectangle "PayLink System" {
     usecase "Pay Bill from Wallet" as UC_Pay
     usecase "Pay Bill on Behalf of Customer\n(agent earns commission)" as UC_PayAgent
     usecase "Receive Payment Notifications" as UC_Notify
-    usecase "Request Refund of Completed Payment" as UC_ReqRefund
+    usecase "Request Refund of Completed Payment\n(US-27, Could: deferred)" as UC_ReqRefund
   }
 
   package "Support & Operations" {
     usecase "Search Payment & History by Reference" as UC_Search
     usecase "Block / Unblock Account" as UC_Block
-    usecase "Review & Approve Refund" as UC_Approve
+    usecase "Review & Approve Refund\n(US-27, Could: deferred)" as UC_Approve
     usecase "Reconcile Payments with Settlement File" as UC_Recon
   }
 
@@ -82,7 +82,7 @@ UC_PayAgent --|> UC_Pay
 
 note right of UC_Upgrade
   A1: US-02 names no actor for the upgrade;
-  Admin is assumed (question Q1).
+  decision Q1: the Admin upgrades the customer.
 end note
 
 note right of UC_Config

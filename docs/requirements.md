@@ -61,7 +61,7 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 ### US-10: Idempotent Payment Requests (Must)
 * **Given** a client sends a payment request with an idempotency key,
 * **When** the same request is sent again (such as during a slow network retry),
-* **Then** the system does not charge twice and returns the original payment result.
+* **Then** the system does not charge twice and returns the original payment result (keys are unique per initiating account; the same key with different payment data is rejected without a new charge).
 
 ### US-11: Strict Payment Life Cycle Transitions (Must)
 * **Given** a payment is in a specific state (`Initiated`, `FundsHeld`, `Rejected`, `SentToBiller`, `Completed`, `Failed`, `Unknown`, `Refunded`),
@@ -71,17 +71,17 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 ### US-12: Hold Funds Before Biller Call and Release on Failure (Must)
 * **Given** fraud checks pass and the wallet has enough funds for a payment,
 * **When** funds are held (`FundsHeld`) and the biller refuses (`Failed`),
-* **Then** the payment transitions to Failed, and the held amount is released back to the customer's available wallet balance, transitioning the payment to Refunded.
+* **Then** the payment transitions to Failed, and the held amount is released back to the available balance of the original funding wallet (the customer's, or the agent's for agent payments), transitioning the payment to Refunded.
 
 ### US-13: Timeout Moves to Unknown and Retries (Must)
 * **Given** a payment is sent to a live biller (`SentToBiller`),
 * **When** the biller does not answer within the 10-second timeout,
-* **Then** the payment moves to `Unknown` (keeping funds held, not auto-refunded) and is re-queried up to 3 times (after 1, 5, and 15 minutes) before waiting for reconciliation.
+* **Then** the payment moves to `Unknown` (keeping funds held, not auto-refunded), the customer is told the payment is being processed, and it is re-queried up to 3 times (at 1, 5, and 15 minutes after entering `Unknown`) before waiting for reconciliation.
 
 ### US-14: Asynchronous Callbacks and Duplicate Protection (Must)
 * **Given** a payment is sent to TopUpNet asynchronously,
 * **When** TopUpNet sends a callback ("success" or "failed") or sends the same "success" callback twice,
-* **Then** the system updates the payment once on the first valid callback and safely ignores and logs duplicate callbacks.
+* **Then** the system updates the payment once on the first valid callback and safely ignores and logs duplicate callbacks; while TopUpNet has only answered "accepted" the payment stays `SentToBiller`, and if no final callback arrives within 15 minutes of "accepted" it moves to `Unknown`.
 
 ### US-15: Support Multiple Billers with Different Formats (Must)
 * **Given** billers use different protocols and formats,
@@ -94,13 +94,13 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 * **Then** the system applies fixed 2.50 EGP for electricity/water, 1.5% (min 1 EGP) for mobile top-up, tiered (2 EGP up to 200 EGP; 4 EGP above 200 EGP) for internet, or 0 EGP during an active promotion window for the chosen biller.
 
 ### US-17: Agent Pays on Behalf and Earns Commission (Should)
-* **Given** an agent submits a bill payment on behalf of a customer,
+* **Given** an agent submits a bill payment on behalf of a customer, paid from the agent's own wallet with the customer as beneficiary,
 * **When** the payment completes,
 * **Then** the system completes the payment and credits 40% of the service fee as commission to the agent's wallet.
 
 ### US-18: Enforce Single and Daily Payment Limits (Must)
 * **Given** a customer or agent initiates a payment,
-* **When** the amount is outside the 5 EGP to 10,000 EGP single-payment range or exceeds the daily limit (5,000 EGP basic / 30,000 EGP verified),
+* **When** the bill amount is outside the 5 EGP to 10,000 EGP single-payment range, or the day's payments including fees would exceed the daily limit (5,000 EGP basic / 30,000 EGP verified),
 * **Then** the system rejects the payment with a clear reason.
 
 ### US-19: Velocity Rule Temporary Block (Should)
@@ -121,7 +121,7 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 ### US-22: SMS and Push Notifications on Completion and Failure (Must)
 * **Given** a payment reaches a completed or failed outcome,
 * **When** the outcome is recorded,
-* **Then** the system sends an SMS and a push notification to the customer.
+* **Then** the system sends an SMS and a push notification to the customer, and a failure message states a clear reason.
 
 ### US-23: Notification Retries and Undelivered Status (Should)
 * **Given** sending an SMS or email fails (for example, provider is down),
@@ -141,9 +141,9 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 ### US-26: Daily Reconciliation Report from Settlement File (Should)
 * **Given** a biller provides a daily settlement file,
 * **When** reconciliation runs against PayLink's payment records,
-* **Then** the system generates a reconciliation report and flags any differences (such as a payment marked Failed in PayLink but listed in the settlement file).
+* **Then** the system generates a reconciliation report and flags any differences (such as a payment marked Failed in PayLink but listed in the settlement file) for support review, without changing any final payment state automatically.
 
-### US-27: Request Refund of a Completed Payment (Could)
+### US-27: Request Refund of a Completed Payment (Could, deferred; see Decision 1)
 * **Given** a customer requests a refund for a completed payment,
 * **When** a support agent reviews and approves the refund,
 * **Then** the system processes the refund cleanly with proper ledger and audit entries.
@@ -161,8 +161,13 @@ PayLink is a backend system in Egypt for paying utility bills (electricity, wate
 5. **Auditability:** 100% of money movements have an audit record showing who, when, and why, alongside append-only ledger history.
 6. **Testability:** At least 70% line coverage on domain logic measured in CI, plus automated tests for all 8 hard cases and integration/unit suites.
 
-## 5. Key Decisions & Open Ambiguities
-1. **Refunds on Completed vs Failed Payments:** The payment lifecycle defines `Failed -> Refunded` when a hold is released, while FR-27 mentions a customer requesting a refund of a completed payment with support approval; we need to confirm the exact rules and approval workflow for refunding completed payments vs releasing failed holds.
+## 5. Key Decisions and Resolved Ambiguities
+1. **Refunds of Completed vs Failed Payments:** The payment lifecycle defines `Failed -> Refunded` when a hold is released, while FR-27 asks for refunding a completed payment with support approval. We decided `Completed` stays final, as section 2.5 of the brief requires. US-27 is a Could and is deferred; if it is built later, it is a separate support-approved refund record with its own ledger credit and audit record, the payment stays `Completed`, and no new payment state is added.
 2. **NetCo Batch File Timing & Format:** FR-15 notes that ElectroCo, AquaCo, and TopUpNet are required and NetCo daily batch CSV is optional/extra, so we decided to prioritize the 3 live/callback billers first and confirm exact CSV column formats if NetCo is included.
 3. **Promotion Window Precedence:** When a promotion sets a biller's fee to 0 EGP during a configured date range, we decided promotion rules override standard biller fee rules while still recording the calculation cleanly.
 4. **Reconciliation Differences Handling:** When the nightly settlement file disagrees with PayLink status (e.g., `Failed` vs present in settlement file), we decided to flag it in the reconciliation report for support/admin review rather than mutating states blindly.
+5. **Who Upgrades a Customer (US-02):** The brief names no actor, so we decided the Admin performs the upgrade to verified.
+6. **Daily Limit Basis:** The daily limit counts each payment's total (bill amount + service fee); the 5 to 10,000 EGP single-payment range applies to the bill amount.
+7. **Funding Wallet:** A customer's own payment is paid from the customer's wallet; an agent-assisted payment is paid from the agent's wallet. A failed payment is always released to the wallet that funded it.
+8. **TopUpNet Timeout:** The 10-second timeout applies to the first live answer. TopUpNet's "accepted" keeps the payment in `SentToBiller`; with no final callback within 15 minutes of "accepted", the payment becomes `Unknown`.
+9. **Unknown Payments:** The customer is told the payment is being processed. `Unknown` is resolved only by a verified outcome (re-query, valid callback, or authoritative reconciliation evidence) and is never refunded automatically.

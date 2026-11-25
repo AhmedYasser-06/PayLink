@@ -15,10 +15,10 @@ state Unknown <<unknown>> : funds remain HELD\nnever auto-refunded
 state Failed : biller failure recorded\nheld funds not yet released
 state Completed <<final>> : biller success; held funds captured
 state Rejected <<final>> : refused before any funds were held
-state Refunded <<final>> : held funds released to available balance
+state Refunded <<final>> : held funds released to the funding wallet's available balance
 
-Unknown : entry / schedule re-query attempt 1 (1 min)
-Unknown : requeryInconclusive [attempt < 3] / schedule next re-query (5 min, then 15 min) (A9)
+Unknown : entry / tell customer "being processed"; schedule re-query 1 at +1 min
+Unknown : requeryInconclusive [attempt < 3] / schedule next re-query at +5, then +15 min from entering Unknown (A9)
 Unknown : requeryInconclusive [attempt = 3] / stop retrying and wait for reconciliation
 
 [*] --> Initiated : paymentRequested [new idempotency key]\n/ assign unique reference
@@ -31,7 +31,7 @@ FundsHeld --> SentToBiller : requestSentToBiller
 
 SentToBiller --> Completed : billerSuccess\n(sync answer or first success callback)\n/ append CAPTURE; credit commission if agent-initiated
 SentToBiller --> Failed : billerFailure\n(sync refusal or first failed callback)
-SentToBiller --> Unknown : billerTimeout [no answer within 10 s] (Q4)
+SentToBiller --> Unknown : billerTimeout [no answer within 10 s,\nor no TopUpNet callback within 15 min of "accepted"] (Q4)
 
 Unknown --> Completed : verifiedSuccess (A5)\n/ append CAPTURE; credit commission if agent-initiated
 Unknown --> Failed : verifiedFailure (A5)
@@ -61,15 +61,16 @@ note right of Unknown
 end note
 
 note left of Completed
-  CONFLICT (Q2): US-11 makes Completed final, but US-27 refunds
-  completed payments. Completed -> Refunded is deliberately
-  NOT drawn until Person 1 clarifies.
+  Decision (Q2): Completed is final (brief 2.5).
+  Refund of a completed payment (US-27, Could) is deferred
+  and adds no payment state: there is no
+  Completed -> Refunded transition.
 end note
 
 legend right
   Final (US-11): Completed, Rejected, Refunded. Failed is transient.
   Notifications (US-22, US-23) and audit records (US-25) are side effects
   of transitions, not states.
-  (A#) = assumption, (Q#) = open question: see uml_review.md
+  (A#) = assumption, (Q#) = resolved question: see docs/design/README.md
 end legend
 @enduml

@@ -11,7 +11,7 @@ PayLink is a bill-payment backend with EGP wallets, ledger-based balances, confi
 Design references:
 
 - *PayLink Year Work Project — Student Brief*, sections 2.2–2.7, 3.1–3.4 and 4.
-- `docs/requirements.md` — requirements baseline prepared by Person 1 (reviewed copy; alignment corrections pending).
+- `docs/requirements.md` — requirements baseline prepared by Person 1 (aligned with this document on 2026-11-25).
 - `docs/design/domain-class.puml` — Domain Class Diagram v0.4.
 - `docs/design/erd.puml` — PostgreSQL ERD v1.1 (24 tables).
 
@@ -60,18 +60,19 @@ These identifiers are reserved consistently for the three ADRs to be completed i
 |---|---|---|
 | Backend | NestJS, TypeScript | Confirmed; modular structure, dependency injection and typed contracts. |
 | Database | PostgreSQL | Confirmed; exact decimals, transactional locking and constraints needed by ERD v1.1. |
-| Runtime and package manager | Supported Node.js LTS; retain skeleton's package manager | Proposed; match the existing runtime and lockfile, rather than replacing tooling. |
+| Runtime and package manager | Node.js 24 LTS; npm with `package-lock.json` | Confirmed; used by the skeleton, the `node:24-alpine` Docker image and CI. |
 | ORM and migrations | TypeORM + PostgreSQL driver; reviewed SQL migrations | Proposed; explicit transactions, row locking and custom constraints. Prisma or the existing data-access approach is acceptable if it provides equivalent guarantees. |
 | Financial arithmetic | `decimal.js` or equivalent exact-decimal library | Proposed; JavaScript `number` is unsuitable for monetary arithmetic. Integer piasters are an alternative but require conversion around the current decimal model. |
 | REST and API documentation | NestJS controllers; `@nestjs/swagger` | REST and OpenAPI mandatory; Swagger integration proposed to reduce documentation duplication. |
 | Validation | `class-validator` with NestJS validation pipes | Proposed; reuse existing DTO validation if present. |
 | Biller clients | Native `fetch` on compatible Node.js runtime; XML parser such as `fast-xml-parser` | Proposed; simple HTTP integration and XML handling without implementing a SOAP framework. Existing compatible HTTP client may be retained. |
 | Scheduling and internal events | `@nestjs/schedule`, `@nestjs/event-emitter` | Proposed for initial Phase 2 monolith; persisted work recovery complements in-memory events. No Redis required. |
-| Tests | Existing test runner; Jest and Supertest recommended; k6 for load testing | Tests mandatory; retain the skeleton's compatible tooling. |
-| Deployment and CI | Docker, Docker Compose, GitHub Actions | Mandatory; preserve Person 4's existing foundation. |
+| Tests | Jest 30 with ts-jest; Supertest and k6 for load testing | Jest confirmed and running in CI; Supertest and k6 proposed for Phase 2. |
+| Lint | oxlint (type-aware) | Confirmed; runs in CI. |
+| Deployment and CI | Docker, Docker Compose, GitHub Actions | Mandatory; built and verified by Person 4 (see the compatibility gate below). |
 | Broker and reliable event dispatch | RabbitMQ, background workers, transactional outbox | Proposed Phase 2 evolution only; not dependencies of the Phase 1 skeleton. |
 
-**Compatibility gate (not yet verified).** The backend skeleton, package manifest, lockfile, Dockerfile, Compose configuration and CI workflow were not available for inspection in the reviewed files; no accessible PayLink repository was located. Therefore the ORM, package versions and supplementary tools are not finalized. Before adopting them, Person 3 and Person 4 should inspect the existing `package.json`, lockfile, Node.js and NestJS versions, Docker base image, database configuration, ORM/migration tooling and test scripts. Prefer existing compatible tools over adding competing ones. Verify clean dependency installation, build, lint, initial test and Compose startup on the actual repository; verify migration and transaction support before implementing payments. Disable ORM automatic schema synchronization for managed schemas and review PostgreSQL-specific constraints in migrations. No compatibility test has been performed for this document.
+**Compatibility gate (verified 2026-11-25).** The skeleton in `backend/` uses Node.js 24, NestJS 12.6, TypeScript 6.0, Jest 30 with ts-jest, oxlint and npm, with a committed `package-lock.json`. The Dockerfile builds on `node:24-alpine`, and Compose starts PostgreSQL 17 and then the app once the database is healthy. Clean dependency installation, build, lint, the first test and `docker compose up` (with `/health` returning `ok`) were verified on a clean clone, and the GitHub Actions pipeline is green on the `phase-1` tag. The ORM and migration tooling are still to be chosen in Phase 2 (TypeORM proposed). Disable ORM automatic schema synchronization for managed schemas and review PostgreSQL-specific constraints in migrations.
 
 ## 4. Layers and module boundaries
 
@@ -342,7 +343,7 @@ Index ledger wallet lookups, payment references, account/time usage queries, Unk
 | 7 | Failed payment listed in settlement file | Flag discrepancy for support; no illegal transition. |
 | 8 | Add a biller | Only integration and configuration change. |
 
-Phase 1 requires a private protected-main repository, pull-request review, Dockerfile/Compose starting the empty application and PostgreSQL, and GitHub Actions building, linting and running at least one test on every push. Person 4 owns the foundation and verifies a clean clone and green `phase-1` tag. The Phase 2 pipeline must additionally run all tests, publish coverage, build images and deploy locally on main with a health check and documented rollback. Store reviewed database migrations in the repository; avoid destructive rollback of financial records. Provide OpenAPI documentation for at least twenty REST endpoints, the required deployment comparison against two cloud alternatives, a README, final report and demo. No Phase 1 compatibility, startup, pipeline or performance result is asserted here.
+Phase 1 requires a private protected-main repository, pull-request review, Dockerfile/Compose starting the empty application and PostgreSQL, and GitHub Actions building, linting and running at least one test on every push. Person 4 owns the foundation and verifies a clean clone and green `phase-1` tag. The Phase 2 pipeline must additionally run all tests, publish coverage, build images and deploy locally on main with a health check and documented rollback. Store reviewed database migrations in the repository; avoid destructive rollback of financial records. Provide OpenAPI documentation for at least twenty REST endpoints, the required deployment comparison against two cloud alternatives, a README, final report and demo. Phase 1 startup and pipeline results are recorded in the compatibility gate (Section 3); no performance result is asserted yet.
 
 ## 12. Risks, unresolved decisions and document alignment
 
@@ -358,11 +359,11 @@ Phase 1 requires a private protected-main repository, pull-request review, Docke
 | Idempotency misuse | Confirm behavior for same initiating account/key with different request data; proposed conflict response without new charge. |
 | Biller query semantics and correlation | Confirm external reference uniqueness, pending/not-found normalized outcomes, settlement reference format and authoritative settlement completeness. Do not interpret uncertain responses as refusal. |
 | Unknown customer communication | Mandatory processing message confirmed; only its delivery channel remains open. |
-| Tooling and deployment | Inspect skeleton and confirm ORM, runtime, package versions, scheduler/test tooling and mock layout before adoption. RabbitMQ/outbox/workers remain proposed Phase 2 improvements. |
+| Tooling and deployment | Runtime, package versions, test and lint tooling are confirmed (Section 3). Confirm ORM, scheduler and mock-biller layout in Phase 2. RabbitMQ/outbox/workers remain proposed Phase 2 improvements. |
 | Performance and retries | Define throughput metric with TA; confirm durable claim/recovery approach and verify under crash/concurrency tests. |
 
 **Design-file impact:** Domain Class Diagram v0.4 and ERD v1.1 already provide the necessary structures for the confirmed rules. No immediate structural changes are required. The domain notification note should eventually explicitly mention the mandatory Unknown processing message, matching the ERD's existing note; this is a documentation alignment issue, not a new class. Two genuine conditional implementation gaps remain: the normalized enum may need an additional non-final outcome once query semantics are agreed, and durable retry claims may need a small persistence extension if they cannot be represented safely by the existing columns. Authentication may similarly require a credential attribute after approval. These are not authorized schema changes now.
 
-**Requirements alignment:** Person 1 should update the reviewed `requirements.md` (US-10, US-12, US-13/14, US-17/18, US-22/26) to reflect the confirmed idempotency scope, original funding-wallet refund, fee-inclusive daily limits, agent funding, TopUpNet callback deadline and retry offsets, mandatory Unknown communication and clear failure notification, and safe reconciliation rules. Record deferred optional features and open decisions explicitly. Person 2 should align behavioral diagrams with the exact lifecycle and transaction behavior. Person 3 maintains the architectural and database design; Person 4 checks skeleton compatibility and delivery foundation.
+**Requirements alignment (done 2026-11-25):** `requirements.md` now reflects the confirmed idempotency scope, release to the original funding wallet, fee-inclusive daily limits, agent funding, the TopUpNet callback deadline and retry offsets, the mandatory Unknown message, clear failure notifications and safe reconciliation rules (US-10, US-12, US-13/14, US-17/18, US-22, US-26, and Section 5). The behavioral diagrams were aligned with the same rules; their assumptions and resolved questions are listed in `docs/design/README.md`. Person 3 maintains the architectural and database design; Person 4 maintains the delivery foundation.
 
 This architecture avoids full microservices, Kubernetes, multiple databases, distributed financial transactions and unnecessary caching. Its core objective is a correct, demonstrable payment system with a small, justified evolution path. The design has not been implemented or tested as part of this document, and no other project file has been modified.

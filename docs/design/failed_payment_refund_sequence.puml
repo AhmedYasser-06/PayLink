@@ -28,14 +28,14 @@ end box
 note over USR, PS
   Scope: automatic release of a hold after a FAILED bill payment (US-12).
   This is NOT the refund of a COMPLETED payment requested by the customer
-  and approved by support (US-27): that flow has a human request/approval and
-  is not modelled here (see uml_review.md, question Q2).
+  and approved by support (US-27). Decision Q2: US-27 is a deferred Could;
+  Completed stays final, so that flow is not modelled (see docs/design/README.md).
   Precondition: idempotency, validation, limit and fee steps of
   pay_bill_sequence.puml are done; payment state = Initiated; total = amount + fee.
 end note
 
 == Hold funds before the biller call (US-12) ==
-PS -> WAL : holdFunds(customerWalletId, total, paymentReference)
+PS -> WAL : holdFunds(fundingWalletId, total, paymentReference)\n[funding wallet = initiator's wallet: the customer's, or the agent's (US-17)]
 WAL -> LED : append HOLD entry (available -total, held +total)
 WAL -> AUD : record(HOLD, who, when, why, paymentReference)
 WAL --> PS : funds held
@@ -47,8 +47,9 @@ PS -> BI : submit(paymentReference, billerId, serviceId, inputFields, amount)
 BI -> AD : pay(request)
 AD -> B : request (protocol-specific, 10 s timeout)
 
-alt No answer within 10 s (timeout): NOT a failure (US-13)
+alt No answer within 10 s, or no TopUpNet callback within 15 min of "accepted" (Q4): NOT a failure (US-13)
   PS -> PST : SentToBiller -> Unknown
+  PS ->> NOT : notifyProcessing(customer, paymentReference)\n["your payment is being processed" (hard case 2)]
   note over PS, LED
     Funds REMAIN HELD: no RELEASE entry, no refund, no failure notification.
     Re-query after 1, 5 and 15 minutes (max 3), then wait for reconciliation.
@@ -78,8 +79,8 @@ else The biller answers with a failure
     PS -> WAL : releaseHeldFunds(paymentReference)
     WAL -> LED : append RELEASE entry (held -total, available +total)\n[at most one RELEASE per paymentReference]
     WAL -> AUD : record(RELEASE, who = system, when, why = biller failure + reason, paymentReference)
-    WAL --> PS : funds released to available balance
-    PS -> PST : Failed -> Refunded (final) (see Q2)
+    WAL --> PS : funds released to the funding wallet's available balance
+    PS -> PST : Failed -> Refunded (final)
   end
 
   PS ->> NOT : notifyFailed(customer, paymentReference, reason)\n[sent after the outcome is recorded; never blocks the release]
