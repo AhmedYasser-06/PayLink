@@ -1,0 +1,684 @@
+@startuml PayLinkERD
+ title PayLink - PostgreSQL ERD v1.1 (Phase 1)
+ hide circle
+ skinparam linetype ortho
+ skinparam shadowing false
+ skinparam packageStyle rectangle
+ skinparam classAttributeIconSize 0
+
+' * = NOT NULL; unmarked attributes are nullable.
+' PK/FK/UQ annotations describe proposed migration constraints.
+' Notes specify composite keys, partial indexes and transaction invariants.
+
+package "Accounts and Wallet" {
+ entity accounts {
+  * account_id : UUID <<PK>>
+  --
+  * account_type : TEXT
+  * full_name : TEXT
+  * phone_number : TEXT
+  * email : TEXT
+  verification_level : TEXT
+  staff_role : TEXT
+  * is_blocked : BOOLEAN
+  blocked_until : TIMESTAMPTZ
+  * created_at : TIMESTAMPTZ
+ }
+ entity wallets {
+  * wallet_id : UUID <<PK>>
+  --
+  * owner_account_id : UUID <<FK,UQ>>
+  * currency : CHAR(3)
+ }
+ entity top_ups {
+  * top_up_id : UUID <<PK>>
+  --
+  * wallet_id : UUID <<FK>>
+  cash_agent_id : UUID <<FK>>
+  * amount : NUMERIC(19,2)
+  * method : TEXT
+  * created_at : TIMESTAMPTZ
+ }
+ entity fund_holds {
+  * hold_id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK,UQ>>
+  * wallet_id : UUID <<FK>>
+  * amount : NUMERIC(19,2)
+  * status : TEXT
+  * created_at : TIMESTAMPTZ
+  resolved_at : TIMESTAMPTZ
+ }
+ entity ledger_entries {
+  * entry_id : UUID <<PK>>
+  --
+  * wallet_id : UUID <<FK>>
+  payment_id : UUID <<FK>>
+  hold_id : UUID <<FK>>
+  top_up_id : UUID <<FK,UQ>>
+  * audit_id : UUID <<FK,UQ>>
+  * entry_type : TEXT
+  * available_delta : NUMERIC(19,2)
+  * held_delta : NUMERIC(19,2)
+  * reason : TEXT
+  * created_at : TIMESTAMPTZ
+ }
+}
+
+package "Biller Catalog" {
+ entity billers {
+  * biller_id : UUID <<PK>>
+  --
+  * name : TEXT
+  * is_active : BOOLEAN
+  * adapter_key : TEXT <<UQ>>
+ }
+ entity biller_services {
+  * service_id : UUID <<PK>>
+  --
+  * biller_id : UUID <<FK>>
+  * name : TEXT
+  * service_type : TEXT
+  * minimum_amount : NUMERIC(19,2)
+  * maximum_amount : NUMERIC(19,2)
+  * is_active : BOOLEAN
+ }
+ entity required_input_fields {
+  * service_id : UUID <<PK,FK>>
+  * field_name : TEXT <<PK>>
+  --
+  * is_required : BOOLEAN
+ }
+}
+
+package "Payment Processing" {
+ entity payments {
+  * payment_id : UUID <<PK>>
+  --
+  * reference : TEXT <<UQ>>
+  * initiator_account_id : UUID <<FK>>
+  * beneficiary_account_id : UUID <<FK>>
+  * funding_wallet_id : UUID <<FK>>
+  * service_id : UUID <<FK>>
+  * biller_id : UUID <<FK>>
+  * idempotency_key : TEXT
+  biller_reference : TEXT
+  * bill_inputs : JSONB
+  * amount : NUMERIC(19,2)
+  * service_fee : NUMERIC(19,2)
+  * total_amount : NUMERIC(19,2) <<GENERATED>>
+  * status : TEXT
+  failure_reason : TEXT
+  * created_at : TIMESTAMPTZ
+  * updated_at : TIMESTAMPTZ
+  sent_at : TIMESTAMPTZ
+  accepted_at : TIMESTAMPTZ
+  callback_deadline : TIMESTAMPTZ
+  unknown_at : TIMESTAMPTZ
+ }
+ entity payment_status_history {
+  * history_id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK>>
+  * transition_no : INTEGER
+  previous_status : TEXT
+  * new_status : TEXT
+  * changed_at : TIMESTAMPTZ
+  * reason : TEXT
+ }
+}
+
+package "Biller Integration" {
+ entity biller_interactions {
+  * interaction_id : UUID <<PK>>
+  --
+  * biller_id : UUID <<FK>>
+  payment_id : UUID <<FK>>
+  * interaction_type : TEXT
+  * outcome : TEXT
+  payment_reference : TEXT
+  biller_reference : TEXT
+  refusal_code : TEXT
+  refusal_reason : TEXT
+  * is_duplicate : BOOLEAN
+  correlation_error : TEXT
+  retry_no : INTEGER
+  * occurred_at : TIMESTAMPTZ
+ }
+}
+
+package "Fees and Commissions" {
+ entity fee_rules {
+  * rule_id : UUID <<PK>>
+  --
+  * service_id : UUID <<FK,UQ>>
+  * rule_type : TEXT
+  fixed_amount : NUMERIC(19,2)
+  percentage_rate : NUMERIC(9,6)
+  minimum_fee : NUMERIC(19,2)
+  tier_threshold : NUMERIC(19,2)
+  lower_tier_fee : NUMERIC(19,2)
+  upper_tier_fee : NUMERIC(19,2)
+ }
+ entity promotions {
+  * promotion_id : UUID <<PK>>
+  --
+  * biller_id : UUID <<FK>>
+  * start_at : TIMESTAMPTZ
+  * end_at : TIMESTAMPTZ
+ }
+ entity commissions {
+  * commission_id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK,UQ>>
+  * agent_account_id : UUID <<FK>>
+  * ledger_entry_id : UUID <<FK,UQ>>
+  * rate : NUMERIC(9,6)
+  * amount : NUMERIC(19,2)
+  * credited_at : TIMESTAMPTZ
+ }
+ entity fee_income {
+  * income_id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK,UQ>>
+  * audit_id : UUID <<FK,UQ>>
+  * amount : NUMERIC(19,2)
+  * recorded_at : TIMESTAMPTZ
+ }
+}
+
+package "Business Configuration" {
+ entity system_settings {
+  * settings_id : SMALLINT <<PK>>
+  --
+  * basic_daily_limit : NUMERIC(19,2)
+  * verified_daily_limit : NUMERIC(19,2)
+  * minimum_payment : NUMERIC(19,2)
+  * maximum_payment : NUMERIC(19,2)
+  * maximum_payments_per_window : INTEGER
+  * velocity_window_seconds : INTEGER
+  * block_duration_minutes : INTEGER
+  * live_timeout_seconds : INTEGER
+  * topup_callback_timeout_minutes : INTEGER
+  * retry_intervals_minutes : INTEGER[]
+  * commission_rate : NUMERIC(9,6)
+  * notification_retry_limit : INTEGER
+  * updated_at : TIMESTAMPTZ
+ }
+}
+
+package "Notifications" {
+ entity notification_templates {
+  * template_id : UUID <<PK>>
+  --
+  * channel : TEXT
+  * event_type : TEXT
+  * body : TEXT
+ }
+ entity notifications {
+  * notification_id : UUID <<PK>>
+  --
+  * payment_id : UUID <<FK>>
+  * history_id : UUID <<FK>>
+  * recipient_account_id : UUID <<FK>>
+  template_id : UUID <<FK>>
+  * channel : TEXT
+  * message : TEXT
+  * status : TEXT
+  * retry_count : INTEGER
+  * created_at : TIMESTAMPTZ
+  next_retry_at : TIMESTAMPTZ
+  sent_at : TIMESTAMPTZ
+ }
+}
+
+package "Reconciliation" {
+ entity settlement_files {
+  * settlement_id : UUID <<PK>>
+  --
+  * biller_id : UUID <<FK>>
+  * file_name : TEXT
+  * business_date : DATE
+  * content_hash : TEXT
+  * received_at : TIMESTAMPTZ
+ }
+ entity settlement_entries {
+  * entry_id : UUID <<PK>>
+  --
+  * settlement_id : UUID <<FK>>
+  * line_no : INTEGER
+  payment_reference : TEXT
+  biller_reference : TEXT
+  * amount : NUMERIC(19,2)
+ }
+ entity reconciliation_reports {
+  * report_id : UUID <<PK>>
+  --
+  * generated_at : TIMESTAMPTZ
+ }
+ entity reconciliation_report_files {
+  * report_id : UUID <<PK,FK>>
+  * settlement_id : UUID <<PK,FK>>
+ }
+ entity reconciliation_differences {
+  * difference_id : UUID <<PK>>
+  --
+  * report_id : UUID <<FK>>
+  payment_id : UUID <<FK>>
+  settlement_entry_id : UUID <<FK>>
+  * description : TEXT
+  * detected_at : TIMESTAMPTZ
+ }
+}
+
+package "Auditing" {
+ entity audit_records {
+  * audit_id : UUID <<PK>>
+  --
+  actor_account_id : UUID <<FK>>
+  * actor_reference : TEXT
+  * action : TEXT
+  * target_type : TEXT
+  * target_reference : TEXT
+  * reason : TEXT
+  * occurred_at : TIMESTAMPTZ
+ }
+}
+
+' Crow's foot associations. Parent exactly one unless optional.
+accounts ||--o| wallets : owns
+accounts |o--o{ top_ups : cash agent
+wallets ||--o{ top_ups : receives
+wallets ||--o{ fund_holds : reserves
+wallets ||--o{ ledger_entries : records
+billers ||--o{ biller_services : offers
+biller_services ||--o{ required_input_fields : requires
+accounts ||--o{ payments : initiates
+accounts ||--o{ payments : beneficiary
+wallets ||--o{ payments : funds
+biller_services ||--o{ payments : service
+billers ||--o{ payments : biller
+payments ||--o| fund_holds : hold
+payments |o--o{ ledger_entries : movements
+fund_holds |o--|{ ledger_entries : hold movements
+ top_ups |o--|| ledger_entries : deposit
+payments ||--|{ payment_status_history : history
+billers ||--o{ biller_interactions : source
+payments |o--o{ biller_interactions : interactions
+biller_services ||--|| fee_rules : current rule
+billers ||--o{ promotions : promotions
+payments ||--o| commissions : commission
+accounts ||--o{ commissions : agent
+ledger_entries ||--o| commissions : credit
+payments ||--o| fee_income : gross fee
+payments ||--o{ notifications : messages
+payment_status_history ||--o{ notifications : event
+accounts ||--o{ notifications : recipient
+notification_templates |o--o{ notifications : template
+billers ||--o{ settlement_files : sends
+settlement_files ||--o{ settlement_entries : contains
+reconciliation_reports ||--|{ reconciliation_report_files : inputs
+settlement_files ||--o{ reconciliation_report_files : used in
+reconciliation_reports ||--o{ reconciliation_differences : flags
+payments |o--o{ reconciliation_differences : internal
+settlement_entries |o--o{ reconciliation_differences : external
+accounts |o--o{ audit_records : actor
+audit_records ||--o| ledger_entries : records movement
+audit_records ||--o| fee_income : records income
+
+' Migration and transaction rules: accounts
+' CHECK account_type IN (CUSTOMER, AGENT, STAFF).
+' Customer: verification BASIC or VERIFIED, default BASIC;
+' others: verification NULL (agent policy remains open).
+' Staff: role ADMIN or SUPPORT; others: role NULL.
+' Each account has one role category in the v0.3 mapping.
+' Customer/agent must have exactly one wallet;
+' staff must have none (transaction/constraint trigger).
+' Permanent and temporary blocks are independent checks.
+
+
+' Migration and transaction rules: wallets
+' CHECK currency = 'EGP'.
+' UQ(owner_account_id).
+' UQ(wallet_id, owner_account_id) supports composite FK.
+' NO stored editable balances.
+' Available = COALESCE(SUM(available_delta),0).
+' Held = COALESCE(SUM(held_delta),0).
+' Read using a view or query over ledger_entries.
+' All writers lock the wallet row BEFORE reading sums;
+' use READ COMMITTED and a fresh sum after lock,
+' or SERIALIZABLE with full transaction retries.
+' Both balances must stay nonnegative.
+note right of wallets
+  CUSTOMER / AGENT: exactly one wallet each.
+  STAFF: no wallet.
+  UQ(owner_account_id) enforces at most one;
+  role and mandatory ownership enforced on commit.
+  Balances derived from ledger sums.
+  Lock wallet before checking or changing funds.
+end note
+
+
+' Migration and transaction rules: top_ups
+' CHECK amount > 0.
+' CHECK method IN (SIMULATED_CARD, AGENT_CASH).
+' Cash agent required only for AGENT_CASH; agent role checked.
+' Exactly one TOP_UP ledger credit to the same wallet,
+' equal to amount; create both in one transaction.
+
+
+' Migration and transaction rules: payments
+' UQ(reference).
+' UQ(initiator_account_id, idempotency_key).
+' Both references and key must be nonblank.
+' Proposed partial UQ(biller_id, biller_reference)
+' WHERE biller_reference IS NOT NULL; confirm external contract.
+' If not guaranteed, do not auto-match ambiguous external references.
+' Composite FK(funding_wallet_id, initiator_account_id)
+' -> wallets(wallet_id, owner_account_id).
+' Composite FK(service_id, biller_id)
+' -> biller_services(service_id, biller_id).
+' UQ(payment_id, funding_wallet_id), UQ(payment_id,biller_id),
+' UQ(payment_id, beneficiary_account_id) for dependent FKs.
+' Beneficiary must be CUSTOMER; initiator CUSTOMER or AGENT.
+' Self-payment: initiator = beneficiary.
+' Agent payment: initiator is AGENT and funds own wallet.
+' CHECK amount > 0; service_fee >= 0.
+' GENERATED ALWAYS AS (amount + service_fee) STORED.
+' CHECK jsonb_typeof(bill_inputs) = 'object'.
+' Configured amount limits are business checks, not fixed CHECKs.
+' Allowed statuses: Initiated, FundsHeld, SentToBiller,
+' Completed, Failed, Unknown, Rejected, Refunded.
+' Accepted is not a payment status.
+' accepted_at and callback_deadline both null or both set;
+' deadline > accepted_at when set.
+' Keep known biller reference and original financial amounts.
+note right of payments
+  UNIQUE(initiator_account_id, idempotency_key)
+  Proposed UQ(biller_id, biller_reference) when present
+  (external contract pending confirmation)
+  Generated total = amount + service_fee
+  Funding wallet belongs to initiator.
+end note
+
+
+' Migration and transaction rules: payment_status_history
+' UQ(payment_id, transition_no).
+' UQ(history_id, payment_id) for notification FK.
+' Initial row: transition_no = 1, previous_status NULL,
+' new_status = Initiated; later rows have previous_status.
+' Allowed transitions only:
+' Initiated -> FundsHeld or Rejected
+' FundsHeld -> SentToBiller
+' SentToBiller -> Completed, Failed or Unknown
+' Unknown -> Completed or Failed
+' Failed -> Refunded
+' Final: Completed, Rejected, Refunded.
+' Lock payment; enforce transition and matching latest history
+' atomically; append-only history. At least one row per payment.
+note bottom of payment_status_history
+  One initial state; ordered transitions.
+  Only the eight-state lifecycle is permitted.
+end note
+
+
+' Migration and transaction rules: fund_holds
+' UQ(payment_id); CHECK amount > 0.
+' Composite FK(payment_id,wallet_id)
+' -> payments(payment_id,funding_wallet_id).
+' UQ(hold_id,payment_id,wallet_id) supports ledger FK.
+' CHECK status IN (ACTIVE,CAPTURED,RELEASED).
+' ACTIVE iff resolved_at IS NULL.
+' Amount = payment.total_amount (cross-table check).
+' Exactly one HOLD ledger entry; at most one resolution.
+' Completed -> CAPTURED; Failed retains ACTIVE until release;
+' release and transition to Refunded commit together.
+' Unknown retains ACTIVE hold; never auto-release.
+' All state/hold/ledger changes commit together.
+note bottom of fund_holds
+  One hold per payment.
+  Unknown retains ACTIVE hold.
+  Resolve atomically with ledger and state.
+end note
+
+
+' Migration and transaction rules: ledger_entries
+' Append-only; no UPDATE/DELETE for application role.
+' CHECK entry_type IN (TOP_UP,HOLD,CAPTURE,RELEASE,COMMISSION).
+' TOP_UP: available_delta > 0, held_delta = 0;
+' top_up_id required; payment_id and hold_id NULL.
+' COMMISSION: available_delta > 0, held_delta = 0;
+' payment_id required; top_up_id and hold_id NULL.
+' HOLD: available_delta < 0, held_delta = -available_delta.
+' CAPTURE: available_delta = 0, held_delta < 0.
+' RELEASE: available_delta > 0, held_delta = -available_delta.
+' Hold-related rows require payment_id and hold_id; no top_up_id.
+' Composite FK(hold_id,payment_id,wallet_id) -> fund_holds.
+' Partial UQ(hold_id) WHERE entry_type = 'HOLD'.
+' Partial UQ(hold_id) WHERE entry_type IN ('CAPTURE','RELEASE').
+' Partial UQ(payment_id) WHERE entry_type = 'COMMISSION'.
+' UQ(top_up_id) ensures at most one deposit credit.
+' Deltas must equal referenced hold/top-up/commission amount.
+' Commission entry belongs to agent wallet, not a customer wallet.
+' Every entry requires a distinct audit record.
+note bottom of ledger_entries
+  Append-only; signed decimal deltas.
+  One HOLD and at most one CAPTURE or RELEASE.
+  One TOP_UP / COMMISSION credit per source.
+  Each entry has a required audit record.
+end note
+
+
+' Migration and transaction rules: biller_services
+' UQ(service_id,biller_id) supports composite payment FK.
+' CHECK minimum_amount > 0 AND maximum_amount >= minimum_amount.
+' CHECK service_type IN (ELECTRICITY,WATER,MOBILE_TOP_UP,INTERNET).
+' A service has one current fee rule before activation;
+' Draft: creation of service and rule is atomic; whether an inactive
+' service may exist without a fee rule remains open.
+' Adapter key selects integration; no protocol payload columns.
+
+
+' Migration and transaction rules: biller_interactions
+' CHECK interaction_type IN (SUBMISSION,STATUS_QUERY,CALLBACK).
+' CHECK outcome IN (ACCEPTED,CONFIRMED,REFUSED,NO_RESPONSE).
+' REFUSED requires nonblank refusal_reason; code optional.
+' CALLBACK outcome CONFIRMED or REFUSED; nullable payment_id
+' allows unmatched/conflicting callbacks to be logged.
+' A valid correlated callback has at least one identifier;
+' both identifiers, if present, must resolve to same payment.
+' Composite FK(payment_id,biller_id) -> payments(payment_id,biller_id).
+' STATUS_QUERY: retry_no in 1..3, payment_id required;
+' other types: retry_no NULL. Partial UQ(payment_id,retry_no)
+' WHERE interaction_type = 'STATUS_QUERY'.
+' Duplicate callbacks remain separate log rows.
+' Lock payment and check state before applying financial effects.
+' Timeout is NO_RESPONSE, never REFUSED.
+' Initial live response timeout 10 sec; TopUpNet ACCEPTED stays
+' SentToBiller until callback or configured 15 min deadline.
+' Unknown status queries scheduled from unknown_at at 1,5,15 min;
+' then wait for reconciliation. Never blindly resubmit a timed-out payment.
+' Malformed callbacks that cannot be normalized go to audit_records.
+note bottom of biller_interactions
+  Normalized response fields, including refusal.
+  Unmatched and duplicate callbacks logged.
+  Status queries tracked by retry number.
+end note
+
+
+' Migration and transaction rules: fee_rules
+' UQ(service_id). Nonnegative fee amounts.
+' CHECK percentage_rate between 0 and 1 when present.
+' CHECK rule_type IN (FIXED,PERCENTAGE,TIERED).
+' FIXED requires fixed_amount only;
+' PERCENTAGE requires percentage_rate and minimum_fee only;
+' TIERED requires threshold and both tier fees only.
+' Seed: 2.50 fixed; 0.015 with minimum 1;
+' internet threshold 200, lower 2, upper 4.
+' Active promotion overrides fee to 0.
+' Payments retain charged fee even when rules change.
+
+
+' Migration and transaction rules: promotions
+' CHECK end_at > start_at.
+' Proposed active interval [start_at,end_at); boundary pending confirmation.
+' Concurrent promotions across billers remain an open decision; no conflicting fees
+' arise when overlapping promotions both give zero fee.
+
+
+' Migration and transaction rules: commissions
+' UQ(payment_id), UQ(ledger_entry_id).
+' CHECK amount > 0; rate BETWEEN 0 AND 1.
+' Only on Completed agent-assisted payment.
+' Agent = initiating account; credit to agent wallet.
+' Ledger type COMMISSION; delta = recorded amount.
+' Applied rate and amount are snapshots.
+' Proposed: no credit row when computed commission is zero.
+' Record once atomically with completion and ledger credit.
+
+
+' Migration and transaction rules: fee_income
+' UQ(payment_id); CHECK amount >= 0.
+' Only on Completed; amount = payment.service_fee.
+' Gross fee; commission recorded separately.
+' Net income = gross fee minus commission.
+' Audit income and commission separately.
+
+
+' IntegrationPolicy behavior and adapter contracts: architecture.md, Section 6.
+' Migration and transaction rules: system_settings
+' Singleton: CHECK settings_id = 1; seed one row.
+' Defaults: daily 5000 / 30000; single 5 / 10000 EGP;
+' velocity 5 in 60 seconds; block 10 min;
+' live timeout 10 sec; TopUpNet callback 15 min;
+' retry_intervals_minutes = ARRAY[1,5,15];
+' commission_rate = 0.40; notification_retry_limit = 3.
+' Validate positive limits/timeouts, min <= max, rate 0..1;
+' retry array has 3 positive strictly increasing offsets.
+' Daily limit includes fee; customer self-payment uses verification tier.
+' Count applicable active reservations and completed payments;
+' lock the applicable limit-owner account before checking usage.
+' Agent daily limit attribution OPEN.
+' No assumed agent verification tier or limit owner.
+' Use initiator for velocity checks; lock account for check/block.
+' Day boundary, rounding mode and single-payment limit basis remain open.
+' Admin changes audited; no redeploy required.
+note bottom of system_settings
+  Configurable business rules and retry intervals.
+  Agent daily limit: OPEN TEAM DECISION.
+end note
+
+
+' Migration and transaction rules: notifications
+' CHECK channel IN (SMS,EMAIL,PUSH).
+' CHECK status IN (PENDING,SENT,UNDELIVERED).
+' CHECK retry_count >= 0; limit from configuration.
+' UQ(history_id,channel) avoids duplicate event messages.
+' Composite FK(history_id,payment_id) -> payment_status_history.
+' Composite FK(payment_id,recipient_account_id)
+' -> payments(payment_id,beneficiary_account_id).
+' Template channel must match notification channel if used.
+' SENT iff sent_at IS NOT NULL.
+' SMS and push for completion/failure; refusal message has clear reason;
+' pending message for Unknown.
+' Failed SMS/email retry 3 times, then UNDELIVERED.
+' Notification sending is independent of financial transaction.
+note bottom of notifications
+  UNIQUE(history_id, channel)
+  Status event belongs to the same payment;
+  recipient is that payment's beneficiary.
+end note
+
+
+' Migration and transaction rules: notification_templates
+' UQ(channel,event_type).
+' CHECK channel IN (SMS,EMAIL,PUSH).
+' Store rendered message in notifications for history.
+
+
+' Migration and transaction rules: settlement_files
+' UQ(biller_id,business_date,content_hash) avoids exact re-import
+' for the same biller and business date.
+' Keep received business date; absence is evidence only
+' for a complete authoritative settlement period.
+note bottom of settlement_files
+  UNIQUE(biller_id, business_date, content_hash)
+  Same contents on different dates are valid.
+end note
+
+
+' Migration and transaction rules: settlement_entries
+' UQ(settlement_id,line_no); CHECK line_no > 0, amount > 0.
+' Proposed CHECK: at least one nonblank reference is supplied;
+' use NULL for absent references, not empty strings.
+' payment_reference is an external reported value, NOT a FK:
+' unmatched or conflicting records must remain visible.
+' Match first by payments.reference and settlement_files.biller_id.
+' Fallback only if payment_reference is absent, and
+' (biller_id,biller_reference) is unambiguous.
+' If both references supplied, reject conflicting correlations.
+' If PayLink reference matches and local biller reference is NULL,
+' accept the reported external reference only after verification
+' of source, principal, period and lack of conflicts.
+' Do not deduplicate by either reference: repeated external
+' lines must remain visible for reconciliation.
+' Amount is normalized bill principal in EGP (not service fee).
+' Never match using amount alone or auto-resolve ambiguous records.
+note bottom of settlement_entries
+  Prefer PayLink payment_reference.
+  If PayLink reference absent: unambiguous biller reference.
+  At least one nonblank reference (proposed contract).
+  Preserve unmatched and conflicting records for review.
+end note
+
+
+' Migration and transaction rules: reconciliation_differences
+' CHECK payment_id IS NOT NULL OR settlement_entry_id IS NOT NULL.
+' Both if matched but different; one for missing counterpart.
+' Report contains at least one input file via junction table.
+' When entry exists, its file must be in report inputs.
+' Matched records must refer to same biller.
+' Failed/Refunded mismatches flagged, not auto-corrected.
+' Unknown resolved only with definitive evidence.
+note bottom of reconciliation_differences
+  At least one internal or external record.
+  Mismatches flagged for support.
+end note
+
+
+' Migration and transaction rules: audit_records
+' Append-only; required actor_reference supports SYSTEM actions.
+' Actor account FK optional for automated operations.
+' Who, when, why and target recorded for money/admin actions.
+' Ledger and fee-income audit IDs are unique per event;
+' enforce distinct event linkage in transactional writes.
+' Use RESTRICT/NO ACTION FKs, not cascading financial deletion.
+' Protect money fields after creation; admin updates and their audit
+' records must commit in the same transaction.
+
+
+' Recommended indexes (in addition to PK/UQ):
+' ledger_entries(wallet_id); payments(initiator_account_id,created_at);
+' payments(beneficiary_account_id,created_at); payments(status,unknown_at);
+' payments(status,callback_deadline); biller_interactions(payment_id,occurred_at);
+' notifications(status,next_retry_at); settlement_entries(settlement_id,biller_reference);
+' audit_records(target_type,target_reference,occurred_at).
+' settlement_entries(settlement_id,payment_reference) for matching.
+' Index remaining FK columns as required by query plans.
+' Phase 2: use durable work dispatch/outbox if broker delivery requires it;
+' not a required Phase 1 domain table. Never call biller while holding DB locks.
+' Claim payment work atomically; use stable payment reference for biller calls.
+' If external status is uncertain, query/reconcile instead of resubmitting.
+
+legend bottom
+  * = NOT NULL; unmarked column = nullable
+  PK = Primary Key; FK = Foreign Key; UQ = Unique
+  || exactly one; |o zero or one; o{ zero or many; |{ one or many
+  All NUMERIC values must be finite (reject NaN/infinity).
+  UUID defaults, timestamps and enumerated TEXT CHECKs in migrations.
+  Full proposed migration constraints are in source comments.
+  Diagram is not executable DDL.
+  Parent minimum cardinalities and cross-table invariants need
+  transactional services and/or deferred constraint triggers.
+endlegend
+@enduml
