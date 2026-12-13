@@ -12,6 +12,7 @@ export interface PaymentCheckContext {
 
 export interface PaymentCheckResult {
   allowed: boolean;
+  sourceWalletId?: string;
   reason?: string;
   blockedUntil?: string;
   dailySpendAfter?: string;
@@ -206,6 +207,10 @@ export class PaymentFraudPipeline {
   }
 
   evaluate(context: PaymentCheckContext): PaymentCheckResult {
-    return this.chain.check(context);
+    const result = this.chain.check(context);
+    return {
+      ...result,
+      sourceWalletId: context.payerWallet.id,
+    };
   }
 }
