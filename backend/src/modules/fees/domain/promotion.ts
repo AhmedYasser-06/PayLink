@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
-import { FeeCalculator } from './fee-calculator';
-import { ServiceType } from './fee-rule';
+import { calculateFee } from './fee-calculator';
+import { FeeRule } from './fee-rule';
 
 export interface Promotion {
   billerId: string;
@@ -22,18 +22,13 @@ export function isPromotionActive(
 }
 
 export function calculateEffectiveFee(
-  calculator: FeeCalculator,
+  rule: FeeRule,
   promotions: Promotion[],
-  payment: {
-    billerId: string;
-    serviceType: ServiceType;
-    amount: Decimal;
-    at: Date;
-  },
+  payment: { billerId: string; amount: Decimal; at: Date },
 ): { fee: Decimal; total: Decimal } {
-  const { billerId, serviceType, amount, at } = payment;
+  const { billerId, amount, at } = payment;
   if (promotions.some((p) => isPromotionActive(p, billerId, at))) {
     return { fee: new Decimal(0), total: amount };
   }
-  return calculator.calculate(serviceType, amount);
+  return calculateFee(rule, amount);
 }

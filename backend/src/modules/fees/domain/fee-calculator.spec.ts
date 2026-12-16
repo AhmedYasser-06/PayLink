@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
-import { FeeCalculator } from './fee-calculator';
-import { FeeRules, ServiceType } from './fee-rule';
+import { calculateFee } from './fee-calculator';
+import { FeeRule, FeeRules, ServiceType } from './fee-rule';
 
 // The approved values from the student brief, section 2.6.
 const RULES: FeeRules = {
@@ -21,18 +21,19 @@ const RULES: FeeRules = {
 
 // Compares exact Decimal values, so an unrounded fee such as 1.005 fails.
 function expectFee(
-  serviceType: ServiceType,
+  service: ServiceType | FeeRule,
   amount: string,
   fee: string,
   total: string,
-  rules = RULES,
 ): void {
-  expect(
-    new FeeCalculator(rules).calculate(serviceType, new Decimal(amount)),
-  ).toEqual({ fee: new Decimal(fee), total: new Decimal(total) });
+  const rule = typeof service === 'string' ? RULES[service] : service;
+  expect(calculateFee(rule, new Decimal(amount))).toEqual({
+    fee: new Decimal(fee),
+    total: new Decimal(total),
+  });
 }
 
-describe('FeeCalculator', () => {
+describe('calculateFee', () => {
   it.each<[ServiceType, string, string, string]>([
     ['ELECTRICITY', '100.00', '2.50', '102.50'],
     ['WATER', '150.00', '2.50', '152.50'],
@@ -66,13 +67,14 @@ describe('FeeCalculator', () => {
     expectFee('MOBILE_TOP_UP', '67.00', '1.01', '68.01');
   });
 
-  it('takes the values and the formula from the configured rule', () => {
-    const rules: FeeRules = {
-      ...RULES,
-      ELECTRICITY: { ruleType: 'FIXED', fixedAmount: new Decimal('3.75') },
-      WATER: RULES.INTERNET,
+  it('lets services of the same type have different rules', () => {
+    const electricityServices: Record<string, FeeRule> = {
+      'service-a': RULES.ELECTRICITY,
+      'service-b': { ruleType: 'FIXED', fixedAmount: new Decimal('3.75') },
+      'service-c': RULES.INTERNET,
     };
-    expectFee('ELECTRICITY', '100.00', '3.75', '103.75', rules);
-    expectFee('WATER', '200.01', '4.00', '204.01', rules);
+    expectFee(electricityServices['service-a'], '200.01', '2.50', '202.51');
+    expectFee(electricityServices['service-b'], '200.01', '3.75', '203.76');
+    expectFee(electricityServices['service-c'], '200.01', '4.00', '204.01');
   });
 });

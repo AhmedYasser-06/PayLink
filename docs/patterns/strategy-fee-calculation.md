@@ -83,7 +83,9 @@ The prompt also gave the fee rules, the rounding mode (`ROUND_HALF_UP` to two de
 
 The AI proposed one class per formula behind a `FeeStrategy` interface. The service type selects the configured rule, and the rule type selects the strategy. Electricity and water both use `FixedFeeStrategy`.
 
-The code below is the AI proposal. It has not been changed since.
+The code below is the AI proposal as approved in the original task.
+
+Later change (idempotency task): `fee-calculator.ts` now exports `calculateFee(rule, amount)` instead of the `FeeCalculator` class. The caller passes the rule of one service, so two services of the same type can charge different fees. The strategies and formulas did not change.
 
 `fee-strategy.ts`:
 

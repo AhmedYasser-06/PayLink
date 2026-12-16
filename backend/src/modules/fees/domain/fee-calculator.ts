@@ -1,15 +1,12 @@
 import { Decimal } from 'decimal.js';
-import { FeeRules, ServiceType } from './fee-rule';
+import { FeeRule } from './fee-rule';
 import { createFeeStrategy } from './fee-strategy';
 
-export class FeeCalculator {
-  constructor(private readonly rules: FeeRules) {}
-
-  calculate(
-    serviceType: ServiceType,
-    amount: Decimal,
-  ): { fee: Decimal; total: Decimal } {
-    const fee = createFeeStrategy(this.rules[serviceType]).calculateFee(amount);
-    return { fee, total: amount.plus(fee) };
-  }
+// Takes the rule of one service, because services of the same type may differ.
+export function calculateFee(
+  rule: FeeRule,
+  amount: Decimal,
+): { fee: Decimal; total: Decimal } {
+  const fee = createFeeStrategy(rule).calculateFee(amount);
+  return { fee, total: amount.plus(fee) };
 }

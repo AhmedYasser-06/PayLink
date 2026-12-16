@@ -1,15 +1,8 @@
 import { Decimal } from 'decimal.js';
-import { FeeCalculator } from './fee-calculator';
 import { FeeRule } from './fee-rule';
 import { calculateEffectiveFee, Promotion } from './promotion';
 
-const FIXED: FeeRule = { ruleType: 'FIXED', fixedAmount: new Decimal('2.50') };
-const calculator = new FeeCalculator({
-  ELECTRICITY: FIXED,
-  WATER: FIXED,
-  MOBILE_TOP_UP: FIXED,
-  INTERNET: FIXED,
-});
+const RULE: FeeRule = { ruleType: 'FIXED', fixedAmount: new Decimal('2.50') };
 
 const PROMOTION: Promotion = {
   billerId: 'electro-co',
@@ -26,9 +19,8 @@ function expectFee(
 ): void {
   const amount = new Decimal('100.00');
   expect(
-    calculateEffectiveFee(calculator, promotions, {
+    calculateEffectiveFee(RULE, promotions, {
       billerId,
-      serviceType: 'ELECTRICITY',
       amount,
       at: new Date(at),
     }),
