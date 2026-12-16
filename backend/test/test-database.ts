@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { CreatePaymentsAndFees1797440814588 } from '../src/database/migrations/1797440814588-create-payments-and-fees';
+import { CreateCommissions1797440815588 } from '../src/database/migrations/1797440815588-create-commissions';
+import { CommissionEntity } from '../src/modules/fees/infrastructure/commission.entity';
+import { FeeIncomeEntity } from '../src/modules/fees/infrastructure/fee-income.entity';
+import { FeeRuleEntity } from '../src/modules/fees/infrastructure/fee-rule.entity';
+import { PromotionEntity } from '../src/modules/fees/infrastructure/promotion.entity';
 import { PaymentStatusHistoryEntity } from '../src/modules/payments/infrastructure/payment-status-history.entity';
 import { PaymentEntity } from '../src/modules/payments/infrastructure/payment.entity';
 
@@ -23,7 +28,14 @@ export async function createTestDatabase(url: string) {
       url,
       schema,
       extra: { options: `-c search_path=${schema}` },
-      entities: [PaymentEntity, PaymentStatusHistoryEntity],
+      entities: [
+        PaymentEntity,
+        PaymentStatusHistoryEntity,
+        FeeRuleEntity,
+        PromotionEntity,
+        CommissionEntity,
+        FeeIncomeEntity,
+      ],
     }).initialize();
 
   const dataSource = await connect();
@@ -40,6 +52,7 @@ export async function createTestDatabase(url: string) {
       biller_id uuid NOT NULL REFERENCES billers,
       UNIQUE (service_id, biller_id));
     CREATE TABLE audit_records (audit_id uuid PRIMARY KEY);
+    CREATE TABLE ledger_entries (entry_id uuid PRIMARY KEY);
     INSERT INTO accounts VALUES ('${ids.account}'), ('${ids.otherAccount}');
     INSERT INTO wallets VALUES
       ('${ids.wallet}', '${ids.account}'),
@@ -50,9 +63,11 @@ export async function createTestDatabase(url: string) {
       ('${ids.otherService}', '${ids.biller}')`);
   const runner = dataSource.createQueryRunner();
   await new CreatePaymentsAndFees1797440814588().up(runner);
+  await new CreateCommissions1797440815588().up(runner);
   await runner.release();
 
   return {
+    schema,
     ids,
     dataSource,
     connect,

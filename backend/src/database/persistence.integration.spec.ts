@@ -1,83 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { Decimal } from 'decimal.js';
 import { DataSource, EntityManager } from 'typeorm';
+import { createTestDatabase } from '../../test/test-database';
 import { createFeeStrategy } from '../modules/fees/domain/fee-strategy';
-import { CommissionEntity } from '../modules/fees/infrastructure/commission.entity';
 import { DEFAULT_FEE_RULES } from '../modules/fees/infrastructure/default-fee-rules';
-import { FeeIncomeEntity } from '../modules/fees/infrastructure/fee-income.entity';
 import { FeeRuleEntity } from '../modules/fees/infrastructure/fee-rule.entity';
 import { FeeRepository } from '../modules/fees/infrastructure/fee.repository';
 import { PromotionEntity } from '../modules/fees/infrastructure/promotion.entity';
 import { Payment } from '../modules/payments/domain/payment';
 import { PaymentLifecycle } from '../modules/payments/domain/payment-lifecycle';
 import { PaymentStatus } from '../modules/payments/domain/payment-status';
-import { PaymentStatusHistoryEntity } from '../modules/payments/infrastructure/payment-status-history.entity';
 import { PaymentEntity } from '../modules/payments/infrastructure/payment.entity';
 import { PaymentRepository } from '../modules/payments/infrastructure/payment.repository';
 import { CreatePaymentsAndFees1797440814588 } from './migrations/1797440814588-create-payments-and-fees';
 import { CreateCommissions1797440815588 } from './migrations/1797440815588-create-commissions';
 
-const first = new CreatePaymentsAndFees1797440814588();
-const second = new CreateCommissions1797440815588();
-
-// Needs a disposable PostgreSQL database. Everything happens in a new schema
-// that is dropped at the end. The parent tables are minimal stand-ins for the
-// ones the other modules own.
+// Needs a disposable PostgreSQL database; see test/test-database.ts.
 const url = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = url ? describe : describe.skip;
 
 describeWithDatabase('persistence on PostgreSQL', () => {
-  const schema = `paylink_test_${Date.now()}`;
-  const account = randomUUID();
-  const wallet = randomUUID();
-  const otherAccount = randomUUID();
-  const otherWallet = randomUUID();
-  const biller = randomUUID();
-  const service = randomUUID();
+  let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let dataSource: DataSource;
+  let account: string;
+  let wallet: string;
+  let otherAccount: string;
+  let otherWallet: string;
+  let biller: string;
+  let service: string;
 
   beforeAll(async () => {
-    dataSource = await new DataSource({
-      type: 'postgres',
-      url,
-      schema,
-      extra: { options: `-c search_path=${schema}` },
-      entities: [
-        PaymentEntity,
-        PaymentStatusHistoryEntity,
-        FeeRuleEntity,
-        PromotionEntity,
-        CommissionEntity,
-        FeeIncomeEntity,
-      ],
-    }).initialize();
-    await dataSource.query(`
-      CREATE SCHEMA ${schema};
-      CREATE TABLE accounts (account_id uuid PRIMARY KEY);
-      CREATE TABLE wallets (
-        wallet_id uuid PRIMARY KEY,
-        owner_account_id uuid NOT NULL REFERENCES accounts,
-        UNIQUE (wallet_id, owner_account_id));
-      CREATE TABLE billers (biller_id uuid PRIMARY KEY);
-      CREATE TABLE biller_services (
-        service_id uuid PRIMARY KEY,
-        biller_id uuid NOT NULL REFERENCES billers,
-        UNIQUE (service_id, biller_id));
-      CREATE TABLE audit_records (audit_id uuid PRIMARY KEY);
-      CREATE TABLE ledger_entries (entry_id uuid PRIMARY KEY);
-      INSERT INTO accounts VALUES ('${account}'), ('${otherAccount}');
-      INSERT INTO wallets VALUES
-        ('${wallet}', '${account}'), ('${otherWallet}', '${otherAccount}');
-      INSERT INTO billers VALUES ('${biller}');
-      INSERT INTO biller_services VALUES ('${service}', '${biller}')`);
-    await first.up(dataSource.createQueryRunner());
-    await second.up(dataSource.createQueryRunner());
+    database = await createTestDatabase(url!);
+    dataSource = database.dataSource;
+    ({ account, wallet, otherAccount, otherWallet, biller, service } =
+      database.ids);
   });
-
-  afterAll(async () => {
-    await dataSource?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await dataSource?.destroy();
-  });
+  afterAll(() => database?.drop());
 
   function newPayment(overrides: Partial<Payment> = {}): Payment {
     const at = new Date('2026-12-16T10:00:00.123Z');
@@ -348,12 +306,14 @@ describeWithDatabase('persistence on PostgreSQL', () => {
   });
 
   it('removes its own tables on rollback', async () => {
-    await second.down(dataSource.createQueryRunner());
-    await first.down(dataSource.createQueryRunner());
+    const runner = dataSource.createQueryRunner();
+    await new CreateCommissions1797440815588().down(runner);
+    await new CreatePaymentsAndFees1797440814588().down(runner);
+    await runner.release();
     const tables = await dataSource.query(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = $1 ORDER BY table_name`,
-      [schema],
+      [database.schema],
     );
     expect(tables.map((t: { table_name: string }) => t.table_name)).toEqual([
       'accounts',

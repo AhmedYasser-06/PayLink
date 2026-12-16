@@ -1,4 +1,4 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager, QueryFailedError } from 'typeorm';
 import { Payment, PaymentStatusChange } from '../domain/payment';
 import { PaymentLifecycle } from '../domain/payment-lifecycle';
 import { PaymentStatusHistoryEntity } from './payment-status-history.entity';
@@ -14,6 +14,14 @@ export function toPaymentRow(
 export function toPayment(row: PaymentEntity): Payment {
   const { status, totalAmount: _generated, ...fields } = row;
   return { ...fields, lifecycle: new PaymentLifecycle(status) };
+}
+
+export function isIdempotencyKeyViolation(error: unknown): boolean {
+  return (
+    error instanceof QueryFailedError &&
+    (error.driverError as { constraint?: string }).constraint ===
+      'uq_payments_initiator_idempotency_key'
+  );
 }
 
 // Pass a transaction's EntityManager to take part in that transaction.

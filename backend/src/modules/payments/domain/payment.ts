@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Decimal } from 'decimal.js';
 import { PaymentLifecycle } from './payment-lifecycle';
 import { PaymentStatus } from './payment-status';
@@ -26,6 +27,25 @@ export interface Payment {
   acceptedAt: Date | null;
   callbackDeadline: Date | null;
   unknownAt: Date | null;
+}
+
+// What the payer asked for, without the values the server calculates.
+export type PaymentRequestData = Pick<
+  Payment,
+  'beneficiaryAccountId' | 'billerId' | 'serviceId' | 'billInputs' | 'amount'
+>;
+
+export function isSameRequest(
+  a: PaymentRequestData,
+  b: PaymentRequestData,
+): boolean {
+  return (
+    a.beneficiaryAccountId === b.beneficiaryAccountId &&
+    a.billerId === b.billerId &&
+    a.serviceId === b.serviceId &&
+    a.amount.equals(b.amount) &&
+    isDeepStrictEqual(a.billInputs, b.billInputs)
+  );
 }
 
 export interface PaymentStatusChange {
