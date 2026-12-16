@@ -38,7 +38,7 @@ export abstract class PaymentState {
   }
 }
 
-export class InitiatedState extends PaymentState {
+class InitiatedState extends PaymentState {
   readonly status = PaymentStatus.Initiated;
 
   override markFundsHeld(): PaymentState {
@@ -105,4 +105,19 @@ class RejectedState extends PaymentState {
 
 class RefundedState extends PaymentState {
   readonly status = PaymentStatus.Refunded;
+}
+
+const STATES: Record<PaymentStatus, new () => PaymentState> = {
+  Initiated: InitiatedState,
+  FundsHeld: FundsHeldState,
+  Rejected: RejectedState,
+  SentToBiller: SentToBillerState,
+  Completed: CompletedState,
+  Failed: FailedState,
+  Unknown: UnknownState,
+  Refunded: RefundedState,
+};
+
+export function createPaymentState(status: PaymentStatus): PaymentState {
+  return new STATES[status]();
 }

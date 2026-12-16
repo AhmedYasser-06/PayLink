@@ -117,7 +117,9 @@ The prompt also listed the allowed transitions, which match `docs/architecture.m
 
 The AI proposed one class per status. The base class refuses every operation, and each status overrides only the operations it allows. `PaymentLifecycle` holds the current state object and delegates to it.
 
-The code below is the AI proposal. It has not been changed since.
+The code below is the AI proposal as approved in the original task.
+
+Later change (persistence task): `PaymentLifecycle` now takes an optional starting status, so a saved payment resumes from its saved status. `payment-state.ts` gained a lookup from status to state class for this. The transition rules did not change, and the original 61 tests still pass.
 
 `payment-state.ts`:
 

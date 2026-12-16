@@ -1,0 +1,70 @@
+import { EntityManager } from 'typeorm';
+import { Payment, PaymentStatusChange } from '../domain/payment';
+import { PaymentLifecycle } from '../domain/payment-lifecycle';
+import { PaymentStatusHistoryEntity } from './payment-status-history.entity';
+import { PaymentEntity } from './payment.entity';
+
+export function toPaymentRow(
+  payment: Payment,
+): Omit<PaymentEntity, 'totalAmount'> {
+  const { lifecycle, ...fields } = payment;
+  return { ...fields, status: lifecycle.status };
+}
+
+export function toPayment(row: PaymentEntity): Payment {
+  const { status, totalAmount: _generated, ...fields } = row;
+  return { ...fields, lifecycle: new PaymentLifecycle(status) };
+}
+
+// Pass a transaction's EntityManager to take part in that transaction.
+export class PaymentRepository {
+  constructor(private readonly manager: EntityManager) {}
+
+  async insert(payment: Payment): Promise<void> {
+    await this.manager.insert(PaymentEntity, toPaymentRow(payment));
+  }
+
+  // Writes only what may change after initiation; money and parties are fixed.
+  async update(payment: Payment): Promise<void> {
+    const result = await this.manager.update(PaymentEntity, payment.id, {
+      status: payment.lifecycle.status,
+      billerReference: payment.billerReference,
+      failureReason: payment.failureReason,
+      updatedAt: payment.updatedAt,
+      sentAt: payment.sentAt,
+      acceptedAt: payment.acceptedAt,
+      callbackDeadline: payment.callbackDeadline,
+      unknownAt: payment.unknownAt,
+    });
+    if (result.affected !== 1) {
+      throw new Error(`Payment not found: ${payment.id}`);
+    }
+  }
+
+  async findByReference(reference: string): Promise<Payment | null> {
+    const row = await this.manager.findOneBy(PaymentEntity, { reference });
+    return row && toPayment(row);
+  }
+
+  async findByIdempotencyKey(
+    initiatorAccountId: string,
+    idempotencyKey: string,
+  ): Promise<Payment | null> {
+    const row = await this.manager.findOneBy(PaymentEntity, {
+      initiatorAccountId,
+      idempotencyKey,
+    });
+    return row && toPayment(row);
+  }
+
+  async addStatusChange(change: PaymentStatusChange): Promise<void> {
+    await this.manager.insert(PaymentStatusHistoryEntity, change);
+  }
+
+  findStatusHistory(paymentId: string): Promise<PaymentStatusChange[]> {
+    return this.manager.find(PaymentStatusHistoryEntity, {
+      where: { paymentId },
+      order: { transitionNo: 'ASC' },
+    });
+  }
+}

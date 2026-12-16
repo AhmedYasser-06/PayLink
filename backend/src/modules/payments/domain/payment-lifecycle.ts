@@ -1,8 +1,13 @@
-import { InitiatedState, PaymentState } from './payment-state';
+import { createPaymentState, PaymentState } from './payment-state';
 import { PaymentStatus } from './payment-status';
 
 export class PaymentLifecycle {
-  private state: PaymentState = new InitiatedState();
+  private state: PaymentState;
+
+  // A new payment starts in Initiated; a saved one resumes from its status.
+  constructor(status = PaymentStatus.Initiated) {
+    this.state = createPaymentState(status);
+  }
 
   get status(): PaymentStatus {
     return this.state.status;
