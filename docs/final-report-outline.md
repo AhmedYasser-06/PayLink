@@ -96,7 +96,9 @@ Tools: Claude Code 29, Gemini 6, ChatGPT 3, Claude (chat) 2, not recorded 2.
 
 **Lesson.** The AI is fast and confident, and "done" from it means "written", not "works". Every accepted entry above was run, tested or deployed by us first.
 
-TODO: one lesson from each of Person 1, 2 and 3.
+**Person 3 (Beshoy Robert):** AI was most useful for tests of rare situations that I would not have written myself: simultaneous callbacks, a crash in the middle of a payment, and a rollback. One of these tests showed that our first in-memory wallet could charge the same payment twice. That led us to store the wallet in PostgreSQL. AI was weakest when it filled a gap with its own assumption. It recommended RabbitMQ when Person 4 had already built Redis. It assumed that every TopUpNet callback contains our reference. And it wanted to reject a payment whose total changed, when the customer should confirm the new total instead. Of my 16 reviewed prompt log entries, I fixed 4 answers and rejected 1. My lesson: a passing test with fakes does not prove the whole system works, and every AI assumption needs a check against the brief or a teammate.
+
+TODO: one lesson from each of Person 1 and 2.
 
 ## 7. Change request evidence — TODO Person 2
 
