@@ -29,17 +29,17 @@ Both were refactored from a simpler version, and the same tests passed before an
 
 ## Tests (section 4)
 
-On the merged code, 316 tests of all modules passed with PostgreSQL 18.6. One Redis test was skipped. Without PostgreSQL, as in CI, 89 tests are skipped and line coverage is 72.4%, close to the 70% minimum. This was measured locally, because our branch has not been pushed.
+On the merged code, 341 tests of all modules passed with PostgreSQL 17.12, the same major version as in Docker Compose. One Redis test was skipped. Without PostgreSQL, as in CI, 104 tests are skipped and line coverage is 62.8%, below the 70% minimum. CI needs PostgreSQL before the database wallet can be merged.
 
 | Hard case | Test result | Not proven |
 |---|---|---|
-| 1. Same payment twice | Passed | One charge after a crash or rollback |
+| 1. Same payment twice | Passed, also after a rollback | Real audit records |
 | 2. Biller answers after 12 seconds | Passed, 10 times faster | The message to the customer |
 | 3. Biller refuses | Passed | The SMS, and the real AquaCo format |
 | 4. Two payments, money for one | Passed | Several application instances |
 | 6. Callback received twice | Passed | The callback endpoint |
 
-These tests use Person 1's wallet and fraud code and Person 4's settings. The login, biller, interaction log and fee income audit are fakes. They are in `payments.module.integration.spec.ts`.
+These tests use the real login, wallet, fraud checks and settings. The biller, interaction log and audit records are fakes. They are in `payments.module.integration.spec.ts`.
 
 **TDD:** payment idempotency has separate commits for the failing tests (`9433535`), the code (`994f8a0`) and the cleanup (`e8107ce`). See the [evidence](../tdd/payment-idempotency.md).
 
@@ -54,14 +54,14 @@ Person 3's Phase 2 prompt log has 15 entries: 10 accepted (7 of them with limita
 ## Limitations (section 9)
 
 - `PaymentsModule` is not connected to the running application, so `/payments` is not available yet.
-- The wallet keeps its data in memory and cannot join the payment transaction. **The same payment can be captured twice after a rollback**, so exactly-once charging is not achieved.
-- The biller adapters, the callback endpoint and the login guard do not exist yet. Reconciliation is a placeholder.
+- The database wallet stops the double capture that we found in the in-memory version. It is tested but not used by the running application yet, so exactly-once charging is not proven there.
+- The biller adapters and the callback endpoint do not exist yet. Wrong login attempts are not limited. Reconciliation is a placeholder.
 - Payments does not publish events, so customers get no messages about payments yet.
 - Audit records, settings and notifications are kept in memory and are lost on restart.
 - The deployment of Payments is not verified, and the deploy job on `main` has not run yet.
-- Anyone can change the settings, because there is no login yet.
+- Anyone can change the settings, because Person 4's endpoints do not use the login guard yet.
 - Service fees exist in two places. We propose `fee_rules` as the only source, and Person 4 has not confirmed it.
 - A Redis event is lost if its worker is down.
-- Our migrations have not been tested with PostgreSQL 17 or with the real tables of the other modules.
+- Our migrations have not been tested in the PostgreSQL 17 Docker image or with the real biller and audit tables.
 
 The full list is in [payments-integration.md](../payments-integration.md).

@@ -49,7 +49,7 @@ Dotted arrows are not connected yet.
 
 ## Consequences
 
-- If a step inside the transaction fails, the whole payment step is undone. This works only if every module uses the transaction it receives. The current in-memory wallet and audit log do not (see [payments-integration.md](../payments-integration.md)).
+- If a step inside the transaction fails, the whole payment step is undone. This works only if every module uses the transaction it receives. The wallet does. The current audit log does not (see [payments-integration.md](../payments-integration.md)).
 - **A customer can miss a message** if the worker is down when the event is sent. The money is not affected. Status changes are saved in `payment_status_history`, so a later version could find and send missing events, for example with an outbox table.
 - Only one copy of each worker may run.
 - Only Payments changes a payment status. Reconciliation reports differences and never updates a payment itself.
@@ -61,7 +61,8 @@ Dotted arrows are not connected yet.
 |---|---|
 | Payments calls Fees directly | Built and tested |
 | Payments reads settings through an interface | Connected to Person 4's settings inside `PaymentsModule` |
-| Payments calls wallet, biller and audit interfaces | Built, but not connected to the real modules |
+| Payments calls the wallet interface | Connected to the database wallet inside the modules |
+| Payments calls biller and audit interfaces | Built, but not connected to the real modules |
 | Event bus, Redis and both workers | Built by Person 4, who tested an event through Redis to the notifications worker |
 | Payments publishes events | Not built |
 | Event for an `Unknown` payment | Missing. Hard case 2 requires telling the customer that the payment is being processed |

@@ -1,6 +1,7 @@
 import { INestApplication, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Decimal } from 'decimal.js';
+import { AccountsService } from '../../../accounts-wallet/accounts.service';
 import { PaymentService } from '../application/payment.service';
 import { IdempotencyConflictError } from '../domain/idempotency-conflict.error';
 import { Payment } from '../domain/payment';
@@ -14,7 +15,15 @@ const service = { payBill: jest.fn(), getPayment: jest.fn() };
 
 @Module({
   controllers: [PaymentController],
-  providers: [{ provide: PaymentService, useValue: service }],
+  providers: [
+    { provide: PaymentService, useValue: service },
+    {
+      provide: AccountsService,
+      useValue: {
+        authenticate: async (token: string) => ({ id: token, role: 'customer' }),
+      },
+    },
+  ],
 })
 class TestModule {}
 
@@ -41,18 +50,6 @@ describe('PaymentController', () => {
 
   beforeAll(async () => {
     app = await NestFactory.create(TestModule, { logger: false });
-    app.use(
-      (
-        request: { headers: Record<string, string>; account?: object },
-        _response: unknown,
-        next: () => void,
-      ) => {
-        if (request.headers['x-test-account']) {
-          request.account = { id: request.headers['x-test-account'] };
-        }
-        next();
-      },
-    );
     await app.listen(0, '127.0.0.1');
     url = `${await app.getUrl()}/payments`;
   });
@@ -68,7 +65,7 @@ describe('PaymentController', () => {
       headers: {
         'content-type': 'application/json',
         'idempotency-key': 'key-1',
-        'x-test-account': account,
+        authorization: `Bearer ${account}`,
         ...headers,
       },
       body: JSON.stringify(json),
@@ -96,7 +93,7 @@ describe('PaymentController', () => {
   });
 
   it('refuses a request without a login', async () => {
-    expect((await post(body, { 'x-test-account': '' })).status).toBe(401);
+    expect((await post(body, { authorization: '' })).status).toBe(401);
     expect((await fetch(`${url}/PL-1`)).status).toBe(401);
   });
 
@@ -135,7 +132,7 @@ describe('PaymentController', () => {
   });
 
   it('returns a payment, or 404 when it is not visible', async () => {
-    const headers = { 'x-test-account': account };
+    const headers = { authorization: `Bearer ${account}` };
     expect((await fetch(`${url}/PL-1`, { headers })).status).toBe(200);
 
     service.getPayment.mockResolvedValue(null);

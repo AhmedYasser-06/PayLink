@@ -2,7 +2,7 @@
 
 All diagrams are PlantUML source files. They were generated from prompts and then corrected by the team (see `docs/prompt-log.md`). They were updated on 2026-12-17 to match the merged Phase 2 code. The Phase 1 report keeps the original versions.
 
-Only Payment Processing and Fees match the code in detail. They are green in the class diagram and the ERD. The other parts show the planned design: some have in-memory code, and some do not exist yet. See [payments-integration.md](../payments-integration.md).
+Green parts of the ERD have migrations: Accounts and Wallet, Payment Processing, and Fees. Green parts of the class diagram match the code in detail: Payment Processing and Fees. The other parts show the planned design: some have in-memory code, and some do not exist yet. See [payments-integration.md](../payments-integration.md).
 
 All six diagrams were rendered with PlantUML 1.2026.10 without errors. The class diagram is very wide, so export it as SVG to read it.
 

@@ -11,15 +11,18 @@ import {
   Param,
   Post,
   Req,
-  UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiBody,
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
 } from '@nestjs/swagger';
+import { AuthGuard } from '../../../accounts-wallet/auth.guard';
+import type { AuthenticatedRequest } from '../../../accounts-wallet/auth.guard';
 import { FeeRuleNotFoundError } from '../../fees/application/fees';
 import { PaymentService } from '../application/payment.service';
 import { IdempotencyConflictError } from '../domain/idempotency-conflict.error';
@@ -35,13 +38,9 @@ import {
   toPaymentResponse,
 } from './payment.dto';
 
-// Set by the shared login guard, which does not exist yet. Until it does, every
-// request is refused.
-interface AuthenticatedRequest {
-  account?: { id: string };
-}
-
 @Controller('payments')
+@UseGuards(AuthGuard)
+@ApiBearerAuth()
 export class PaymentController {
   constructor(private readonly payments: PaymentService) {}
 
@@ -66,7 +65,11 @@ export class PaymentController {
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body() body: unknown,
   ): Promise<PaymentResponse> {
-    const command = toPayBillRequest(body, idempotencyKey, accountId(request));
+    const command = toPayBillRequest(
+      body,
+      idempotencyKey,
+      request.account.id,
+    );
     try {
       return toPaymentResponse(await this.payments.payBill(command));
     } catch (error) {
@@ -85,20 +88,13 @@ export class PaymentController {
   ): Promise<PaymentResponse> {
     const payment = await this.payments.getPayment(
       reference,
-      accountId(request),
+      request.account.id,
     );
     if (!payment) {
       throw new NotFoundException('Payment not found');
     }
     return toPaymentResponse(payment);
   }
-}
-
-function accountId(request: AuthenticatedRequest): string {
-  if (!request.account) {
-    throw new UnauthorizedException();
-  }
-  return request.account.id;
 }
 
 function toHttpError(error: unknown): unknown {

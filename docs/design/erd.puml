@@ -10,14 +10,15 @@
 ' PK/FK/UQ annotations describe proposed migration constraints.
 ' Notes specify composite keys, partial indexes and transaction invariants.
 
-package "Accounts and Wallet" {
+package "Accounts and Wallet" #E3F4E3 {
  entity accounts {
   * account_id : UUID <<PK>>
   --
   * account_type : TEXT
   * full_name : TEXT
   * phone_number : TEXT
-  * email : TEXT
+  * email : TEXT <<UQ>>
+  * passcode_hash : TEXT
   verification_level : TEXT
   staff_role : TEXT
   * is_blocked : BOOLEAN
@@ -28,7 +29,13 @@ package "Accounts and Wallet" {
   * wallet_id : UUID <<PK>>
   --
   * owner_account_id : UUID <<FK,UQ>>
-  * currency : CHAR(3)
+  * currency : TEXT
+ }
+ entity sessions {
+  * token_hash : TEXT <<PK>>
+  --
+  * account_id : UUID <<FK>>
+  * expires_at : TIMESTAMPTZ
  }
  entity top_ups {
   * top_up_id : UUID <<PK>>
@@ -288,6 +295,7 @@ package "Auditing" {
 
 ' Crow's foot associations. Parent exactly one unless optional.
 accounts ||--o| wallets : owns
+accounts ||--o{ sessions : logs in
 accounts |o--o{ top_ups : cash agent
 wallets ||--o{ top_ups : receives
 wallets ||--o{ fund_holds : reserves
@@ -330,7 +338,7 @@ audit_records ||--o| fee_income : records income
 ' Migration and transaction rules: accounts
 ' CHECK account_type IN (CUSTOMER, AGENT, STAFF).
 ' Customer: verification BASIC or VERIFIED, default BASIC;
-' others: verification NULL (agent policy remains open).
+' others: verification NULL. Agents have the higher daily limit.
 ' Staff: role ADMIN or SUPPORT; others: role NULL.
 ' Each account has one role category in the v0.3 mapping.
 ' Customer/agent must have exactly one wallet;
@@ -561,15 +569,14 @@ end note
 ' Daily limit includes fee; customer self-payment uses verification tier.
 ' Count applicable active reservations and completed payments;
 ' lock the applicable limit-owner account before checking usage.
-' Agent daily limit attribution OPEN.
-' No assumed agent verification tier or limit owner.
+' Agents have the higher daily limit (30000). Day starts at midnight in Egypt.
 ' Use initiator for velocity checks; lock account for check/block.
 ' Single-payment limit applies to the bill amount.
-' Rounding: half up to two decimals. Day boundary remains open.
+' Rounding: half up to two decimals.
 ' Admin changes audited; no redeploy required.
 note bottom of system_settings
   Configurable business rules and retry intervals.
-  Agent daily limit: OPEN TEAM DECISION.
+  Agent daily limit: 30,000 EGP.
 end note
 
 
@@ -676,7 +683,7 @@ end note
 
 legend bottom
   Green package = migration exists. Other packages = design only;
-  wallet, notifications, audit and settings code keeps data in memory.
+  notifications, audit and settings code keeps data in memory.
   ~* = NOT NULL; unmarked column = nullable
   PK = Primary Key; FK = Foreign Key; UQ = Unique
   || exactly one; |o zero or one; o{ zero or many; |{ one or many

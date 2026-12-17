@@ -5,9 +5,9 @@ info:
   description: >
     Written and tested, but not yet available in the running application.
     The controller also has @nestjs/swagger annotations; Person 4 decides how
-    the application serves them. Task 10 must still add the login guard that sets the account, the real
-    wallet, biller, audit and settings modules, the shared database connection,
-    and the registration in AppModule.
+    the application serves them. The team must still add the
+    biller and audit modules, the shared database connection, and the
+    registration in AppModule. Requests need a token from POST /accounts/login.
 paths:
   /payments:
     post:

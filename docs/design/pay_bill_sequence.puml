@@ -36,9 +36,8 @@ note over USR, PS
 end note
 
 note over USR, PS
-  Phase 2 status: Payment Processing and Fees are built. Wallet and Risk
-  are tested only with Person 1's in-memory code, and the biller only
-  with a fake. Audit and notifications are not connected to payments.
+  Phase 2 status: Payments, Fees, Wallet and Risk are built and tested
+  with PostgreSQL. The biller is only a fake. Audit and notifications are not connected to payments.
   Payments is not part of the running application yet.
 end note
 
