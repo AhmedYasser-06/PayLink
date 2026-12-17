@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { EVENT_BUS, type EventBus } from '../events/domain-events';
 import type { ChannelName, NotificationChannels } from './notification-channels';
@@ -78,8 +79,11 @@ export class NotificationService implements OnModuleInit {
 
   // Never throws: a delivery failure must not reach the payment that published the event.
   private async deliver(n: Notification): Promise<void> {
-    const maxAttempts = 1 + this.retry.retries;
-    while (n.attempts < maxAttempts) {
+    // 1 first attempt + `retries` retries, waiting delayMs before each retry.
+    while (n.attempts <= this.retry.retries) {
+      if (n.attempts > 0) {
+        await sleep(this.retry.delayMs);
+      }
       n.attempts += 1;
       try {
         await this.channels[n.channel].send(n.recipientId, n.body);
@@ -87,9 +91,6 @@ export class NotificationService implements OnModuleInit {
         return;
       } catch (err) {
         this.logger.warn(`${n.channel} ${n.id} attempt ${n.attempts} failed: ${String(err)}`);
-        if (n.attempts < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, this.retry.delayMs));
-        }
       }
     }
     n.status = 'undelivered';
