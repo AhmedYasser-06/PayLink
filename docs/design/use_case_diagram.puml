@@ -105,6 +105,6 @@ note bottom of UC_Approve
 end note
 
 note bottom of Biller
-  * NetCo (daily batch CSV) is optional (US-15).
+  ~* NetCo (daily batch CSV) is optional (US-15).
 end note
 @enduml

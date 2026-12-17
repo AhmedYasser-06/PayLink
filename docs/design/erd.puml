@@ -1,5 +1,5 @@
 @startuml PayLinkERD
- title PayLink - PostgreSQL ERD v1.1 (Phase 1)
+ title PayLink - PostgreSQL ERD v1.2 (Phase 2)
  hide circle
  skinparam linetype ortho
  skinparam shadowing false
@@ -91,7 +91,7 @@ package "Biller Catalog" {
  }
 }
 
-package "Payment Processing" {
+package "Payment Processing" #E3F4E3 {
  entity payments {
   * payment_id : UUID <<PK>>
   --
@@ -107,6 +107,7 @@ package "Payment Processing" {
   * amount : NUMERIC(19,2)
   * service_fee : NUMERIC(19,2)
   * total_amount : NUMERIC(19,2) <<GENERATED>>
+  * commission_rate : NUMERIC(9,6)
   * status : TEXT
   failure_reason : TEXT
   * created_at : TIMESTAMPTZ
@@ -147,7 +148,7 @@ package "Biller Integration" {
  }
 }
 
-package "Fees and Commissions" {
+package "Fees and Commissions" #E3F4E3 {
  entity fee_rules {
   * rule_id : UUID <<PK>>
   --
@@ -371,8 +372,9 @@ end note
 ' UQ(reference).
 ' UQ(initiator_account_id, idempotency_key).
 ' Both references and key must be nonblank.
-' Proposed partial UQ(biller_id, biller_reference)
+' Proposed, not in the migration: partial UQ(biller_id, biller_reference)
 ' WHERE biller_reference IS NOT NULL; confirm external contract.
+' commission_rate BETWEEN 0 AND 1; captured at initiation.
 ' If not guaranteed, do not auto-match ambiguous external references.
 ' Composite FK(funding_wallet_id, initiator_account_id)
 ' -> wallets(wallet_id, owner_account_id).
@@ -395,8 +397,9 @@ end note
 ' Keep known biller reference and original financial amounts.
 note right of payments
   UNIQUE(initiator_account_id, idempotency_key)
-  Proposed UQ(biller_id, biller_reference) when present
+  Not built: UQ(biller_id, biller_reference)
   (external contract pending confirmation)
+  commission_rate is captured at initiation.
   Generated total = amount + service_fee
   Funding wallet belongs to initiator.
 end note
@@ -521,9 +524,8 @@ end note
 
 ' Migration and transaction rules: promotions
 ' CHECK end_at > start_at.
-' Proposed active interval [start_at,end_at); boundary pending confirmation.
-' Concurrent promotions across billers remain an open decision; no conflicting fees
-' arise when overlapping promotions both give zero fee.
+' Active from start_at to end_at, both inclusive.
+' Overlapping promotions are allowed: each one gives a zero fee.
 
 
 ' Migration and transaction rules: commissions
@@ -532,8 +534,8 @@ end note
 ' Only on Completed agent-assisted payment.
 ' Agent = initiating account; credit to agent wallet.
 ' Ledger type COMMISSION; delta = recorded amount.
-' Applied rate and amount are snapshots.
-' Proposed: no credit row when computed commission is zero.
+' Applied rate = payments.commission_rate, captured at initiation.
+' No row and no credit when the computed commission is zero.
 ' Record once atomically with completion and ledger credit.
 
 
@@ -553,6 +555,7 @@ end note
 ' live timeout 10 sec; TopUpNet callback 15 min;
 ' retry_intervals_minutes = ARRAY[1,5,15];
 ' commission_rate = 0.40; notification_retry_limit = 3.
+' Service fees come from fee_rules (proposed single source).
 ' Validate positive limits/timeouts, min <= max, rate 0..1;
 ' retry array has 3 positive strictly increasing offsets.
 ' Daily limit includes fee; customer self-payment uses verification tier.
@@ -561,7 +564,8 @@ end note
 ' Agent daily limit attribution OPEN.
 ' No assumed agent verification tier or limit owner.
 ' Use initiator for velocity checks; lock account for check/block.
-' Day boundary, rounding mode and single-payment limit basis remain open.
+' Single-payment limit applies to the bill amount.
+' Rounding: half up to two decimals. Day boundary remains open.
 ' Admin changes audited; no redeploy required.
 note bottom of system_settings
   Configurable business rules and retry intervals.
@@ -671,7 +675,9 @@ end note
 ' If external status is uncertain, query/reconcile instead of resubmitting.
 
 legend bottom
-  * = NOT NULL; unmarked column = nullable
+  Green package = migration exists. Other packages = design only;
+  wallet, notifications, audit and settings code keeps data in memory.
+  ~* = NOT NULL; unmarked column = nullable
   PK = Primary Key; FK = Foreign Key; UQ = Unique
   || exactly one; |o zero or one; o{ zero or many; |{ one or many
   All NUMERIC values must be finite (reject NaN/infinity).
