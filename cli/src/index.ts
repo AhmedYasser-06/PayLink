@@ -42,6 +42,19 @@ function need(arg: string | undefined, name: string): string {
   return arg;
 }
 
+// Money and rates stay decimal strings ("2.50"), never JS numbers; counts, arrays and the promotion
+// object are sent as JSON, matching the type the server already holds for that key.
+async function parseValue(key: string, raw: string): Promise<unknown> {
+  const res = await fetch(`${baseUrl}/settings`);
+  const current = res.ok ? ((await res.json()) as Record<string, unknown>)[key] : undefined;
+  if (current === undefined || typeof current === 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw; // the server rejects it with a 400 and a clear message
+  }
+}
+
 const [cmd, a, b] = process.argv.slice(2);
 const q = encodeURIComponent;
 
@@ -54,8 +67,7 @@ try {
       await call('GET', '/settings');
       break;
     case 'set-setting':
-      // value stays a string: money and limits are decimal strings, never JS numbers
-      await call('PUT', `/settings/${q(need(a, 'key'))}`, { value: need(b, 'value') });
+      await call('PUT', `/settings/${q(need(a, 'key'))}`, { value: await parseValue(need(a, 'key'), need(b, 'value')) });
       break;
     case 'audit':
       await call('GET', `/audit?entityId=${q(need(a, 'entityId'))}`);

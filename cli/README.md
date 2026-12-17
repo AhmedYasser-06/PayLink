@@ -18,7 +18,7 @@ npx tsx src/index.ts health
 |---|---|
 | `health` | `GET /health` |
 | `settings` | `GET /settings` |
-| `set-setting <key> <value>` | `PUT /settings/:key` with body `{"value": "<value>"}` |
+| `set-setting <key> <value>` | `PUT /settings/:key` with body `{"value": ...}` |
 | `audit <entityId>` | `GET /audit?entityId=ID` |
 | `notifications <recipientId>` | `GET /notifications?recipientId=ID` |
 
@@ -26,12 +26,14 @@ Examples:
 
 ```sh
 npx tsx src/index.ts settings
-npx tsx src/index.ts set-setting <key> 3.00      # use a key name from `settings`
+npx tsx src/index.ts set-setting waterFee 3.00
+npx tsx src/index.ts set-setting notificationMaxRetries 5
+npx tsx src/index.ts set-setting unknownRequeryDelaysSeconds "[60,300,900]"
 npx tsx src/index.ts audit <entityId>            # e.g. a payment id or a setting key
 npx tsx src/index.ts notifications <customerId>
 ```
 
-`set-setting` always sends the value as a string (for example `"3.00"`), because PayLink never handles money as a JavaScript number.
+`set-setting` first reads `GET /settings`: if the key currently holds a string (money and rates), the value is sent as a string such as `"3.00"`, because PayLink never handles money as a JavaScript number. Otherwise (counts, arrays, the `promotion` object) the value is parsed as JSON.
 
 ## Environment
 
