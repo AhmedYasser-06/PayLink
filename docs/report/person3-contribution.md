@@ -45,7 +45,7 @@ These tests use the real login, wallet, fraud checks and settings. The biller, i
 
 ## Lessons about AI (section 6)
 
-Person 3's Phase 2 prompt log has 15 entries: 10 accepted (7 of them with limitations or as partially complete), 4 fixed and 1 rejected.
+Person 3's Phase 2 prompt log has 16 entries: 11 accepted (7 of them with limitations or as partially complete), 4 fixed and 1 rejected.
 
 - **Where it helped:** tests for rare situations, such as simultaneous callbacks and crashes. A test of failed saving also showed that the in-memory wallet can capture a payment twice.
 - **Where it was wrong:** it recommended RabbitMQ when Person 4 had already built Redis. It wanted to reject a payment when the total changed, but the customer should confirm the new total. It also assumed that every TopUpNet callback contains our reference.
