@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AuditModule } from '../audit/audit.module';
 import { EventsModule } from '../events/events.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { SettingsModule } from '../settings/settings.module';
 
-@Module({ imports: [EventsModule, NotificationsModule] })
+@Module({ imports: [EventsModule, AuditModule, SettingsModule, NotificationsModule] })
 class NotificationsWorkerModule {}
 
 // Separate process: NotificationService subscribes to payment events through Redis, so SMS retries
