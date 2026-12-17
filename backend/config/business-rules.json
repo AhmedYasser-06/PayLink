@@ -1,0 +1,21 @@
+{
+  "dailyLimitBasic": "5000.00",
+  "dailyLimitVerified": "30000.00",
+  "singlePaymentMin": "5.00",
+  "singlePaymentMax": "10000.00",
+  "electricityFee": "2.50",
+  "waterFee": "2.50",
+  "mobileTopUpFeeRate": "0.015",
+  "mobileTopUpFeeMin": "1.00",
+  "internetFeeTierThreshold": "200.00",
+  "internetFeeUpToThreshold": "2.00",
+  "internetFeeAboveThreshold": "4.00",
+  "promotion": { "billerId": null, "start": null, "end": null },
+  "agentCommissionRate": "0.40",
+  "velocityMaxPayments": 5,
+  "velocityWindowSeconds": 60,
+  "velocityBlockSeconds": 600,
+  "billerTimeoutSeconds": 10,
+  "unknownRequeryDelaysSeconds": [60, 300, 900],
+  "notificationMaxRetries": 3
+}

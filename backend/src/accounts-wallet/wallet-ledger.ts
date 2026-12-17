@@ -42,6 +42,9 @@ export class WalletLedgerService {
   private readonly ledgerEntries: LedgerEntry[] = [];
   private seq = 1;
 
+  // Optional hook called for every accepted ledger entry (used for the audit log, FR-25).
+  constructor(private readonly onEntry?: (entry: LedgerEntry) => void) {}
+
   private nextId(prefix: string): string {
     const id = `${prefix}-${this.seq}`;
     this.seq += 1;
@@ -195,6 +198,7 @@ export class WalletLedgerService {
     this.ledgerEntries.push(candidateEntry);
     try {
       this.getWalletBalance(params.walletId);
+      this.onEntry?.(candidateEntry);
     } catch (err) {
       this.ledgerEntries.length = 0;
       this.ledgerEntries.push(...currentEntries);
