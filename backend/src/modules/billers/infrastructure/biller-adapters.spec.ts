@@ -4,6 +4,8 @@ import type { Payment } from '../../payments/domain/payment';
 import { BillerAdapterFactory } from './biller-adapter.factory';
 import { BillerRouter } from './biller-router';
 
+process.env.ELECTROCO_SECRET = 'test-secret';
+
 const factory = new BillerAdapterFactory({
   electroco: 'http://electro',
   aquaco: 'http://aqua',
@@ -31,7 +33,7 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('biller adapters', () => {
   it.each([
-    ['electroco', '{"status":"PAID","transactionId":"R"}', 'CONFIRMED'],
+    ['electroco', '{"result":"SUCCESS","txn_id":"R"}', 'CONFIRMED'],
     ['aquaco', '<Result><Code>00</Code><Receipt>R</Receipt></Result>', 'CONFIRMED'],
     ['topupnet', '{"status":"accepted","requestId":"R"}', 'ACCEPTED'],
   ])('%s submits and queries a payment', async (key, body, outcome) => {
@@ -65,8 +67,21 @@ describe('biller adapters', () => {
     expect(body).toContain('<CustomerNo>C&lt;1&gt;</CustomerNo>');
   });
 
+  it('sends ElectroCo a signed request in piasters', async () => {
+    const fetchMock = answer('{"result":"SUCCESS"}');
+    await factory.create('electroco').submitPayment(payment);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://electro/v2/payments');
+    expect(JSON.parse(init!.body as string).amount_piasters).toBe(35000);
+    expect(init!.headers).toHaveProperty(
+      'X-Signature',
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+    );
+  });
+
   it('reads the amount due', async () => {
-    answer('{"amountDue":"350.00"}');
+    answer('{"due_piasters":35000}');
     const bill = await factory.create('electroco').inquire({ meterNumber: 'M1' });
     expect(bill!.amountDue.toFixed(2)).toBe('350.00');
 

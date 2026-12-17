@@ -8,11 +8,11 @@ const noResponse = { outcome: 'NO_RESPONSE' };
 
 describe('biller response normalization', () => {
   it('reads an ElectroCo confirmation and refusal', () => {
-    expect(normalizeElectroCo({ status: 'PAID', transactionId: 'E1' })).toEqual(
+    expect(normalizeElectroCo({ result: 'SUCCESS', txn_id: 'E1' })).toEqual(
       { outcome: 'CONFIRMED', billerReference: 'E1' },
     );
     expect(
-      normalizeElectroCo({ status: 'REFUSED', reason: 'Unknown meter' }),
+      normalizeElectroCo({ result: 'DECLINED', message: 'Unknown meter' }),
     ).toEqual({ outcome: 'REFUSED', reason: 'Unknown meter' });
   });
 

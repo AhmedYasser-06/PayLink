@@ -27,6 +27,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       NOTIFICATIONS_SUBSCRIBE: "false" # notifications-worker is the only notification subscriber
+      ELECTROCO_SECRET: local-only-secret # local development only
       TOPUPNET_CALLBACK_SECRET: local-only-secret # local development only
     depends_on:
       db:
@@ -63,6 +64,7 @@ services:
       - ./mocks:/mocks:ro
     environment:
       BILLER: electroco
+      ELECTROCO_SECRET: local-only-secret # local development only
     ports:
       - "4001:4000"
 

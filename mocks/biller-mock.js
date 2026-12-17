@@ -1,6 +1,7 @@
 // One mock server for all three billers, chosen by the BILLER variable.
 // Make it fail on purpose: POST /control {"mode":"ok|refuse|slow|error"}
 const http = require('node:http');
+const { createHmac } = require('node:crypto');
 
 const BILLER = process.env.BILLER;
 let mode = process.env.MODE || 'ok';
@@ -10,23 +11,28 @@ const tag = (xml, name) =>
   new RegExp(`<${name}>([^<]*)</${name}>`).exec(xml)?.[1];
 const result = (content) => `<Result>${content}</Result>`;
 
-function electroco(method, path, body) {
-  if (method === 'GET' && path.startsWith('/bills/')) {
-    return [200, { amountDue: '350.00' }];
+function electroco(method, path, body, headers) {
+  const expected = createHmac('sha256', process.env.ELECTROCO_SECRET || '')
+    .update(`${method}\n${path}\n${body}`)
+    .digest('hex');
+  if (headers['x-signature'] !== expected) return [401, {}];
+
+  if (method === 'GET' && path.startsWith('/v2/bills/')) {
+    return [200, { due_piasters: 35000 }];
   }
-  if (method === 'POST' && path === '/payments') {
-    const { reference } = JSON.parse(body);
+  if (method === 'POST' && path === '/v2/payments') {
+    const { payment_ref: reference } = JSON.parse(body);
     if (!payments.has(reference)) {
       payments.set(
         reference,
         mode === 'refuse'
-          ? { status: 'REFUSED', reason: 'Refused by mock' }
-          : { status: 'PAID', transactionId: `E-${reference}` },
+          ? { result: 'DECLINED', message: 'Refused by mock' }
+          : { result: 'SUCCESS', txn_id: `E-${reference}` },
       );
     }
     return [200, payments.get(reference)];
   }
-  const found = payments.get(decodeURIComponent(path.split('/')[2] ?? ''));
+  const found = payments.get(decodeURIComponent(path.split('/')[3] ?? ''));
   return found ? [200, found] : [404, {}];
 }
 
@@ -100,7 +106,7 @@ http
           return send([200, { mode }]);
         }
         if (mode === 'error') return send([500, {}]);
-        const answer = handler(request.method, request.url, body);
+        const answer = handler(request.method, request.url, body, request.headers);
         // Longer than PayLink's 10-second timeout.
         setTimeout(() => send(answer), mode === 'slow' ? 12000 : 0);
       } catch {

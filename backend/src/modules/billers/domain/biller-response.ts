@@ -25,14 +25,14 @@ export function xmlValue(xml: string, tag: string): string | null {
 }
 
 export function normalizeElectroCo(body: unknown): BillerResponse {
-  const { status, transactionId, reason } = asObject(body);
-  if (status === 'PAID') {
-    return { outcome: 'CONFIRMED', billerReference: text(transactionId) };
+  const { result, txn_id, message } = asObject(body);
+  if (result === 'SUCCESS') {
+    return { outcome: 'CONFIRMED', billerReference: text(txn_id) };
   }
-  if (status === 'REFUSED') {
+  if (result === 'DECLINED') {
     return {
       outcome: 'REFUSED',
-      reason: text(reason) ?? 'ElectroCo refused the payment',
+      reason: text(message) ?? 'ElectroCo refused the payment',
     };
   }
   return NO_RESPONSE;
