@@ -81,8 +81,8 @@ export class PaymentsModule {
         },
         PaymentJobs,
       ],
-      // For the callback endpoint of Biller Integration.
-      exports: [PaymentFollowUpService],
+      // For Biller Integration and Reconciliation.
+      exports: [PaymentFollowUpService, PaymentService],
     };
   }
 }

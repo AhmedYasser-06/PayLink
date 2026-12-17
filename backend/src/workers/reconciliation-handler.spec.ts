@@ -9,6 +9,7 @@ describe('subscribeReconciliation', () => {
       reports.push(e);
     });
     subscribeReconciliation(bus, new LoggingReconciliationHandler());
+    subscribeReconciliation(bus, { reconcile: async () => ({ differences: 0 }) });
 
     await bus.publish({
       type: 'settlement.file.received',
