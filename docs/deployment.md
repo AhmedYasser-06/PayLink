@@ -68,13 +68,14 @@ Run from the repo root on the deploy laptop.
    docker compose ps
    docker images paylink-app
    ```
-2. Roll back with the script (retags `paylink-app:previous` as `paylink-app:latest`, restarts without building, then health-checks):
+2. Roll back with the script (retags every `paylink-*` image, for example `paylink-app` and the `paylink-notifications-worker` / `paylink-reconciliation-worker` images, from `:previous`, restarts without building, then health-checks):
    ```bash
    bash scripts/rollback.sh
    ```
 3. If the script is not usable, do the same by hand:
    ```bash
    docker tag paylink-app:previous paylink-app:latest
+   # repeat for each worker image listed by: docker compose config --images
    docker compose up -d --no-build
    curl -fs http://localhost:3000/health   # expect {"status":"ok"}
    ```

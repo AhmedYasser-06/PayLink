@@ -28,7 +28,7 @@ Say: "PayLink lets customers top up a wallet and pay bills to simulated billers.
 ## 2. Start the system (0:40–1:40) — Person 4
 
 1. Show the two commands from the README: `git clone ...` and `docker compose up --build`.
-2. `docker compose ps`: point out `app`, `db`, `redis`, `notifications-worker`, `reconciliation-worker` and the mock billers.
+2. `docker compose ps`: point out `app`, `db`, `redis`, `notifications-worker`, `reconciliation-worker` (and the mock billers, once Person 2 adds them to compose).
 3. `npx tsx src/index.ts health` in `cli/`, which prints `{"status":"ok"}`.
 4. Open http://localhost:3000/api/docs and scroll the endpoint list briefly.
 
@@ -54,7 +54,7 @@ Say: "PayLink lets customers top up a wallet and pay bills to simulated billers.
 2. Open the Actions run and walk through the jobs: lint, build, test with the coverage summary (point at the domain-logic percentage), image build.
 3. Open the deploy job on the self-hosted runner: `docker compose up` with the new images, then the health check step passing on `/health`.
 4. In a terminal: `npx tsx src/index.ts health` against the deployed stack.
-5. Say the rollback in one sentence: "If the health check fails, we redeploy the previous image tag. The steps are in our pipeline documentation."
+5. Say the rollback in one sentence: "If the health check fails, we redeploy the previous image tag. The steps are in our pipeline documentation." (docs/deployment.md, section 5)
 
 ## 6. Wrap-up (7:30–8:00) — Person 1
 

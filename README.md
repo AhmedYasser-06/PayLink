@@ -31,10 +31,12 @@ Stop it with `docker compose down`. Add `-v` to also delete the database volume 
 | `db` | internal | PostgreSQL 17 |
 | `redis` | internal | Message broker (Redis pub/sub) for domain events |
 | `notifications-worker` | none | Sends simulated SMS, email and push on `payment.completed` / `payment.failed` |
-| `reconciliation-worker` | none | Compares settlement files with payments and reports differences |
-| mock billers | see `docker-compose.yml` | Simulated ElectroCo, AquaCo and TopUpNet. Owned by Person 2 |
+| `reconciliation-worker` | none | Reacts to `settlement.file.received` and publishes `reconciliation.report.ready`. The comparison itself is a placeholder until Person 2 plugs in the real handler |
+| mock billers | not yet in compose | Simulated ElectroCo, AquaCo and TopUpNet. Owned by Person 2 |
 
-When `REDIS_URL` is set, events go through Redis; when it is unset (for example in unit tests), they use an in-process event bus.
+When `REDIS_URL` is set, events go through Redis; when it is unset (for example in unit tests), they use an in-process event bus. Under compose the app sets `NOTIFICATIONS_SUBSCRIBE=false`, so only the worker sends notifications; because notifications are kept in the worker's memory, `GET /notifications` on the API returns `[]` there until notifications are stored in the database.
+
+Other endpoints: `GET /settings`, `PUT /settings/:key` (body `{"value": ...}`, header `x-actor-id`), `GET /audit?entityId=ID`, `GET /notifications?recipientId=ID`. See [docs/settings-and-audit.md](docs/settings-and-audit.md).
 
 ## Stack
 
@@ -59,7 +61,7 @@ npm ci
 npm run lint
 npm run build
 npm test                      # unit tests
-npm test -- --coverage        # coverage report in backend/coverage/ (target: 70%+ on domain logic)
+npm run test:cov              # coverage report in backend/coverage/ (fails below 70% lines on domain logic)
 npm start                     # runs dist/main.js on port 3000
 ```
 
@@ -107,6 +109,10 @@ Names come from the prompt log and are not yet confirmed by each member (verify)
 - [Requirements](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Design diagrams (PlantUML)](docs/design/)
+- [CI/CD, deployment and rollback](docs/deployment.md)
+- [Settings and audit](docs/settings-and-audit.md)
+- [ADR-002 module communication (draft)](docs/adr/ADR-002-module-communication.md)
+- [Observer pattern](docs/patterns/observer.md)
 - [Deployment comparison](docs/deployment-comparison.md)
 - [Final report outline](docs/final-report-outline.md)
 - [Demo script](docs/demo-script.md)

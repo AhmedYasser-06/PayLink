@@ -35,7 +35,7 @@ Skeleton for the Phase 2 final report. Each section has an owner and a page budg
 | Factory | Pick the right biller adapter without branching in payments | TODO `backend/src/<biller-integration>/` | Person 2 | TODO |
 | Strategy | Fixed, percentage and tiered fees plus the promotion override | TODO `backend/src/<fees>/` | Person 3 | TODO |
 | State | Payment lifecycle allows only legal transitions | TODO `backend/src/<payments>/` | Person 3 | TODO |
-| Observer | Notifications react to payment events without coupling to payment code | `backend/src/events/`, `backend/src/notifications/` | Person 4 | TODO: confirm after merge |
+| Observer | Notifications react to payment events without coupling to payment code | `backend/src/events/`, `backend/src/notifications/` | Person 4 | Implemented (`InProcessEventBus` / `RedisEventBus`, `NotificationService`) |
 
 For each pattern, half a page: the problem, the code before, the AI prompt and answer, our critique and the final code (as the brief requires).
 
