@@ -35,25 +35,47 @@ note over USR, PS
   (A#) = assumption: see docs/design/README.md
 end note
 
-USR -> PS : submitPayment(billerId, serviceId, inputFields, amount, idempotencyKey, initiatedBy)
+note over USR, PS
+  Phase 2 status: Payments, Fees, Wallet and Risk are built and tested
+  with PostgreSQL. The biller is only a fake. Audit and notifications are not connected to payments.
+  Payments is not part of the running application yet.
+end note
 
-== 1. Idempotency and payment reference (US-09, US-10) ==
-PS -> PST : createIfAbsent(idempotencyKey)\n[new unique paymentReference, state = Initiated]
-PST --> PS : NEW(paymentReference)  or  EXISTING(payment, original result)
-break idempotency key already used (retry / duplicate request)
+USR -> PS : submitPayment(billerId, serviceId, inputFields, amount,\nconfirmedTotal, idempotencyKey, beneficiary) [initiator comes from the login]
+
+== 1. Validation and idempotency (US-09, US-10) ==
+PS -> PS : validate amount (positive, at most two decimals)
+PS -> PST : find payment by initiator and idempotencyKey
+PST --> PS : NONE  or  EXISTING(payment)
+break same key already used with the same data (retry)
   PS --> USR : original result (no new payment, no hold, no charge)
 end
+note right of PS
+  Same key with different data: refused.
+  Sections 2 to 4 are one database transaction.
+  Simultaneous retries: the unique key lets
+  one request create the payment; the others
+  get that payment back.
+  Not built: checks for an active biller or
+  service and for required input fields.
+end note
 
-== 2. Fee calculation (US-16) ==
-PS -> FEE : calculateFee(billerId, serviceId, amount, now)
+== 2. Payer and fee (US-16, US-17) ==
+PS -> WAL : getAccount(initiator)
+WAL --> PS : role, wallet
+PS -> PS : customer pays for self; agent pays for a customer
+PS -> FEE : calculateServiceFee(serviceId, billerId, amount, now)
 FEE --> PS : fee [active promotion => 0; else fixed / 1.5% min 1 / tiered]
 PS -> PS : total = amount + fee (exact decimal) (A7)
+break payer not allowed, or total differs from confirmedTotal
+  PS --> USR : refused, with the new total to confirm (no payment is created)
+end
+PS -> PST : insert payment [unique paymentReference, state = Initiated]
 
-== 3. Validation, limits and fraud checks (US-07, US-18, US-19) ==
-PS -> PS : validate biller/service is active and required input fields are present
+== 3. Limits and fraud checks (US-18, US-19) ==
 PS -> RISK : check(payer account, amount, total)
 RISK --> PS : PASS or FAIL(reason)\n[single limit 5-10,000 EGP on the bill amount;\ndaily limit 5,000 basic / 30,000 verified, counted on total (amount + fee);\nvelocity > 5 payments in 60 s => block account 10 min; account not blocked]
-break validation or any risk check fails
+break any check fails
   PS -> PST : Initiated -> Rejected (final) (A3)
   PS --> USR : rejected(clear reason)
 end
@@ -96,19 +118,22 @@ end
 
 == 6. Complete and capture held funds (US-05, US-11, US-17) ==
 group atomic unit (A6)
-  PS -> PST : SentToBiller -> Completed (final)\n[only if current state is SentToBiller]
+  PS -> PST : SentToBiller -> Completed (final)\n[only from SentToBiller or Unknown]
   PS -> WAL : captureHeldFunds(paymentReference)
   WAL -> LED : append CAPTURE entry (held -total)
   WAL -> AUD : record(CAPTURE, who, when, why, paymentReference)
-  opt payment was initiated by an Agent (US-17)
-    PS -> WAL : creditCommission(agentWalletId, 40% of fee) (A8)
-    WAL -> LED : append COMMISSION entry (agent available +40% of fee)
+  PS -> FEE : recordEarnings(payment)
+  FEE -> AUD : record(FEE_INCOME, who, when, why, paymentReference)
+  FEE -> FEE : save fee income (full service fee)
+  opt payment was initiated by an Agent and the commission is above zero (US-17)
+    FEE -> WAL : creditCommission(agent, rate captured at initiation x fee) (A8)
+    WAL -> LED : append COMMISSION entry (agent available +commission)
     WAL -> AUD : record(COMMISSION, who, when, why, paymentReference)
   end
 end
 
 == 7. Notification (US-22, US-23) ==
-PS ->> NOT : notifyCompleted(customer, paymentReference)\n[sent after the outcome is recorded; never blocks the payment]
+PS ->> NOT : payment.completed event through Redis\n[not published yet; sent after the outcome is recorded; never blocks the payment]
 NOT -> NOT : send SMS + push notification
 opt delivery error
   loop up to 3 retries
@@ -124,7 +149,7 @@ alt synchronous biller (ElectroCo / AquaCo)
   PS --> USR : PaymentResult(paymentReference, Completed)
 else TopUpNet
   note over PS, USR
-    The payer already received the pending result in step 5.
+    The payer already received the pending result in section 5.
     The final outcome reaches the payer by notification and
     in transaction history (US-03, US-22).
   end note

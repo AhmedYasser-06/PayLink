@@ -34,6 +34,12 @@ note over USR, PS
   pay_bill_sequence.puml are done; payment state = Initiated; total = amount + fee.
 end note
 
+note over USR, PS
+  Phase 2 status: Payments, Fees, Wallet and Risk are built and tested
+  with PostgreSQL. The biller is only a fake. Audit and notifications are not connected to payments.
+  Payments is not part of the running application yet.
+end note
+
 == Hold funds before the biller call (US-12) ==
 PS -> WAL : holdFunds(fundingWalletId, total, paymentReference)\n[funding wallet = initiator's wallet: the customer's, or the agent's (US-17)]
 WAL -> LED : append HOLD entry (available -total, held +total)
@@ -47,9 +53,9 @@ PS -> BI : submit(paymentReference, billerId, serviceId, inputFields, amount)
 BI -> AD : pay(request)
 AD -> B : request (protocol-specific, 10 s timeout)
 
-alt No answer within 10 s, or no TopUpNet callback within 15 min of "accepted" (Q4): NOT a failure (US-13)
+alt No answer within 10 s, connection error, or no TopUpNet callback within 15 min of "accepted" (Q4): NOT a failure (US-13)
   PS -> PST : SentToBiller -> Unknown
-  PS ->> NOT : notifyProcessing(customer, paymentReference)\n["your payment is being processed" (hard case 2)]
+  PS ->> NOT : notifyProcessing(customer, paymentReference)\n[no event exists for this yet; "your payment is being processed" (hard case 2)]
   note over PS, LED
     Funds REMAIN HELD: no RELEASE entry, no refund, no failure notification.
     Re-query after 1, 5 and 15 minutes (max 3), then wait for reconciliation.
@@ -75,7 +81,7 @@ else The biller answers with a failure
   end
 
   group atomic unit (A6): the first valid failure result only
-    PS -> PST : SentToBiller -> Failed\n[only if current state is SentToBiller; reason recorded in event history]
+    PS -> PST : SentToBiller -> Failed\n[only from SentToBiller or Unknown; reason recorded in event history]
     PS -> WAL : releaseHeldFunds(paymentReference)
     WAL -> LED : append RELEASE entry (held -total, available +total)\n[at most one RELEASE per paymentReference]
     WAL -> AUD : record(RELEASE, who = system, when, why = biller failure + reason, paymentReference)
@@ -83,7 +89,7 @@ else The biller answers with a failure
     PS -> PST : Failed -> Refunded (final)
   end
 
-  PS ->> NOT : notifyFailed(customer, paymentReference, reason)\n[sent after the outcome is recorded; never blocks the release]
+  PS ->> NOT : payment.failed event through Redis\n[not published yet; sent after the outcome is recorded; never blocks the release]
   NOT -> NOT : send SMS + push notification
   opt delivery error
     loop up to 3 retries

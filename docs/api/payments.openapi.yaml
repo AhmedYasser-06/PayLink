@@ -1,0 +1,115 @@
+openapi: 3.0.3
+info:
+  title: PayLink Payments API
+  version: 0.1.0
+  description: >
+    Written and tested, but not yet available in the running application.
+    The controller also has @nestjs/swagger annotations; Person 4 decides how
+    the application serves them. The team must still add the
+    biller and audit modules, the shared database connection, and the
+    registration in AppModule. Requests need a token from POST /accounts/login.
+paths:
+  /payments:
+    post:
+      summary: Pay a bill from the wallet of the logged-in account
+      description: >
+        Repeating a request with the same key returns the original payment.
+        A refused or rejected payment also returns 200, with its status and
+        failureReason.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayBillRequest' }
+      responses:
+        '200':
+          description: The payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: Invalid data, or a service without a fee rule }
+        '401': { description: Not logged in }
+        '403':
+          description: >
+            Customers pay only for themselves. Agents pay only for customers.
+        '409':
+          description: >
+            TOTAL_CHANGED: confirm newTotal and send the request again.
+            IDEMPOTENCY_CONFLICT: the key was used for a different payment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conflict' }
+  /payments/{reference}:
+    get:
+      summary: Get a payment as its payer or beneficiary
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { description: Not logged in }
+        '404': { description: Not found, or not visible to this account }
+components:
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,17}(\.\d{1,2})?$'
+      example: '350.00'
+    PayBillRequest:
+      type: object
+      required:
+        - beneficiaryAccountId
+        - billerId
+        - serviceId
+        - billInputs
+        - amount
+        - confirmedTotal
+      properties:
+        beneficiaryAccountId: { type: string, format: uuid }
+        billerId: { type: string, format: uuid }
+        serviceId: { type: string, format: uuid }
+        billInputs:
+          type: object
+          additionalProperties: { type: string }
+          example: { meterNumber: '123' }
+        amount: { $ref: '#/components/schemas/Money' }
+        confirmedTotal:
+          allOf: [{ $ref: '#/components/schemas/Money' }]
+          description: Amount plus fee, as the payer accepted it
+    Payment:
+      type: object
+      properties:
+        reference: { type: string }
+        status:
+          type: string
+          enum:
+            - Initiated
+            - FundsHeld
+            - Rejected
+            - SentToBiller
+            - Completed
+            - Failed
+            - Unknown
+            - Refunded
+        amount: { $ref: '#/components/schemas/Money' }
+        serviceFee: { $ref: '#/components/schemas/Money' }
+        total: { $ref: '#/components/schemas/Money' }
+        failureReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    Conflict:
+      type: object
+      properties:
+        code: { type: string, enum: [TOTAL_CHANGED, IDEMPOTENCY_CONFLICT] }
+        message: { type: string }
+        newTotal: { $ref: '#/components/schemas/Money' }

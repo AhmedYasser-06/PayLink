@@ -1,5 +1,17 @@
 # Person 1 Documentation — Accounts, Wallet & Fraud Checks
 
+## Update (2026-12-17): database version
+
+Beshoy Robert added this version with Claude Code. Madonna Gergis agreed to the change. Her code review is still open. Where the text below differs, this section is correct.
+
+- Accounts, sessions, wallets, holds and the ledger are stored in PostgreSQL. `AccountStatusService` was replaced by `AccountsService`.
+- A passcode of at least 8 characters is required. Only its scrypt hash is stored.
+- Login is by email only and gives a token for 8 hours. A blocked account stops immediately.
+- Customers register themselves. An admin creates agents and support accounts. The first admin comes from environment variables.
+- The fraud chain keeps its four checks. It now receives its facts from the database and its limits from the settings.
+- Agents have the 30,000 EGP daily limit, and the day starts at midnight in Egypt.
+- `wallet-ledger.ts` and `wallet-concurrency.ts` are the earlier in-memory version. They remain for Person 4's audit test and as TDD evidence.
+
 ## Overview
 This document summarizes the **Requirements Updates / Clarifications** and **Implemented Business Rules** for **Person 1 (Accounts, Wallet & Fraud Checks)** in the PayLink backend (`src/accounts-wallet/`), developed independently on branch `person1-phase2` without modifying Phase 1 artifacts.
 
