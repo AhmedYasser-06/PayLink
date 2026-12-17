@@ -50,10 +50,13 @@ services:
     build: ./backend
     command: ["node", "dist/workers/reconciliation-worker.js"]
     environment:
+      DATABASE_URL: postgres://paylink:paylink@db:5432/paylink # local development only
       REDIS_URL: redis://redis:6379
     healthcheck:
       disable: true
     depends_on:
+      db:
+        condition: service_healthy
       redis:
         condition: service_healthy
 
