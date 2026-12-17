@@ -21,7 +21,7 @@ import {
   ApiOperation,
   ApiResponse,
 } from '@nestjs/swagger';
-import { AuthGuard } from '../../../accounts-wallet/auth.guard';
+import { AuthGuard, Roles } from '../../../accounts-wallet/auth.guard';
 import type { AuthenticatedRequest } from '../../../accounts-wallet/auth.guard';
 import { FeeRuleNotFoundError } from '../../fees/application/fees';
 import { PaymentService } from '../application/payment.service';
@@ -75,6 +75,29 @@ export class PaymentController {
     } catch (error) {
       throw toHttpError(error);
     }
+  }
+
+  // Before ':reference', which would otherwise match this path.
+  @Get(':reference/history')
+  @Roles('support', 'admin')
+  @ApiOperation({
+    summary: 'Find any payment and its full status history (support, admin)',
+  })
+  @ApiResponse({ status: 403, description: 'Not support or admin' })
+  @ApiResponse({ status: 404, description: 'Not found' })
+  async history(@Param('reference') reference: string) {
+    const found = await this.payments.findWithHistory(reference);
+    if (!found) {
+      throw new NotFoundException('Payment not found');
+    }
+    return Object.assign(toPaymentResponse(found.payment), {
+      history: found.history.map((change) => ({
+        from: change.previousStatus,
+        to: change.newStatus,
+        at: change.changedAt.toISOString(),
+        reason: change.reason,
+      })),
+    });
   }
 
   @Get(':reference')

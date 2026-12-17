@@ -46,6 +46,11 @@ describeWithDatabase('PaymentService on PostgreSQL, with fake modules', () => {
   let hasFunds: boolean;
   let auditFails: boolean;
   const submitPayment = jest.fn<Promise<BillerResponse>, [Payment]>();
+  // Records the status of each payment the customer is told about.
+  const told: string[] = [];
+  const onOutcome = async (_manager: EntityManager, payment: Payment) => {
+    told.push(`${payment.reference} ${payment.lifecycle.status}`);
+  };
   const queryPayment = jest.fn<Promise<BillerResponse>, [Payment]>();
   const biller: BillerPort = { submitPayment, queryPayment };
   const settings: SettingsPort = {
@@ -158,6 +163,7 @@ describeWithDatabase('PaymentService on PostgreSQL, with fake modules', () => {
         },
       },
       settings,
+      onOutcome,
     );
     followUp = new PaymentFollowUpService(
       manager,
@@ -307,6 +313,7 @@ describeWithDatabase('PaymentService on PostgreSQL, with fake modules', () => {
     expect(payment.lifecycle.status).toBe('Unknown');
     expect(payment.unknownAt).not.toBeNull();
     expect(await ledger(payment.id)).toEqual(['HOLD 352.50']);
+    expect(told).toContain(`${payment.reference} Unknown`);
   });
 
   it('waits for the callback when the biller only accepts', async () => {
@@ -530,6 +537,10 @@ describeWithDatabase('PaymentService on PostgreSQL, with fake modules', () => {
 
       expect(counts).toEqual([0, 1, 1, 1, 2, 2, 3, 3]);
       expect((await statuses(payment.id)).at(-1)).toBe('Unknown');
+      // Told once that it is being processed, not again after each query.
+      expect(told.filter((line) => line.startsWith(payment.reference))).toEqual(
+        [`${payment.reference} Unknown`],
+      );
       expect(await ledger(payment.id)).toEqual(['HOLD 352.50']);
     });
 

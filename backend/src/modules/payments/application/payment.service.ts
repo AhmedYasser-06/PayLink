@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Decimal } from 'decimal.js';
 import { EntityManager } from 'typeorm';
 import { calculateServiceFee, recordEarnings } from '../../fees/application/fees';
-import { Payment, PaymentRequestData } from '../domain/payment';
+import {
+  Payment,
+  PaymentRequestData,
+  PaymentStatusChange,
+} from '../domain/payment';
 import { PaymentLifecycle } from '../domain/payment-lifecycle';
 import {
   InvalidPaymentAmountError,
@@ -64,6 +68,20 @@ export class PaymentService {
       return payment;
     }
     return this.send(payment);
+  }
+
+  // For support staff (FR-20): any payment, with every change of its status.
+  async findWithHistory(
+    reference: string,
+  ): Promise<{ payment: Payment; history: PaymentStatusChange[] } | null> {
+    const payments = new PaymentRepository(this.manager);
+    const payment = await payments.findByReference(reference);
+    return (
+      payment && {
+        payment,
+        history: await payments.findStatusHistory(payment.id),
+      }
+    );
   }
 
   // Only the payer and the customer the bill belongs to can see a payment.
@@ -175,7 +193,12 @@ export class PaymentService {
         break;
     }
     const now = payment.lifecycle.status;
-    if (now === PaymentStatus.Completed || now === PaymentStatus.Refunded) {
+    // Unknown counts only when this call made it Unknown, so it is sent once.
+    if (
+      now === PaymentStatus.Completed ||
+      now === PaymentStatus.Refunded ||
+      (now === PaymentStatus.Unknown && status !== PaymentStatus.Unknown)
+    ) {
       await this.onOutcome(manager, payment);
     }
     return payment;

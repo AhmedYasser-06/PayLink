@@ -22,6 +22,14 @@ export type DomainEvent =
       occurredAt: string;
     }
   | {
+      type: 'payment.processing';
+      paymentId: string;
+      customerId: string;
+      billerName: string;
+      total: string;
+      occurredAt: string;
+    }
+  | {
       type: 'settlement.file.received';
       billerId: string;
       fileName: string;
