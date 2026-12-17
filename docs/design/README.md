@@ -1,15 +1,19 @@
-# PayLink Design Pack (Phase 1)
+# PayLink Design Pack
 
-All diagrams are PlantUML source files. They were generated from prompts and then corrected by the team (see `docs/prompt-log.md`).
+All diagrams are PlantUML source files. They were generated from prompts and then corrected by the team (see `docs/prompt-log.md`). They were updated on 2026-12-17 to match the merged Phase 2 code. The Phase 1 report keeps the original versions.
+
+Green parts of the ERD have migrations: Accounts and Wallet, Payment Processing, and Fees. Green parts of the class diagram match the code in detail: Payment Processing and Fees. The other parts show the planned design: some have in-memory code, and some do not exist yet. See [payments-integration.md](../payments-integration.md).
+
+All six diagrams were rendered with PlantUML 1.2026.10 without errors. The class diagram is very wide, so export it as SVG to read it.
 
 | Diagram | File |
 |---|---|
 | Use-case diagram | [use_case_diagram.puml](use_case_diagram.puml) |
-| Domain class diagram (v0.4) | [domain-class.puml](domain-class.puml) |
+| Domain class diagram (v0.5) | [domain-class.puml](domain-class.puml) |
 | Sequence: pay a bill | [pay_bill_sequence.puml](pay_bill_sequence.puml) |
 | Sequence: refund a failed payment | [failed_payment_refund_sequence.puml](failed_payment_refund_sequence.puml) |
 | State diagram of the payment | [payment_state_diagram.puml](payment_state_diagram.puml) |
-| ER diagram of the database (v1.1) | [erd.puml](erd.puml) |
+| ER diagram of the database (v1.2) | [erd.puml](erd.puml) |
 
 ## Assumptions (A#) used in the diagrams
 
@@ -17,12 +21,12 @@ All diagrams are PlantUML source files. They were generated from prompts and the
 |---|---|---|
 | A1 | US-02 names no actor for upgrading a customer to verified, so the Admin is the actor (decision Q1). | Use case |
 | A2 | Promotion windows (US-16) are configured through "Update Fees & Limits". | Use case |
-| A3 | Any validation, limit, velocity, blocked-account or insufficient-funds failure moves `Initiated -> Rejected` before any money is held. | Pay a bill, state |
+| A3 | Any limit, velocity, blocked-account or insufficient-funds failure moves `Initiated -> Rejected` before any money is held. An invalid amount, a payer who is not allowed or a changed total is refused before a payment is created. | Pay a bill, state |
 | A4 | For TopUpNet the payer gets a pending result at once (payment stays `SentToBiller`); the final outcome arrives by notification and transaction history. | Both sequences |
 | A5 | `Unknown` is left only on a verified outcome: a re-query answer, a valid callback, or authoritative reconciliation evidence (decision Q5). | Refund sequence, state |
 | A6 | Every state change is committed atomically with its ledger entries. | Both sequences |
 | A7 | `total = amount + fee`, calculated with exact decimals, never floating point. | Pay a bill |
-| A8 | Agent commission is 40% of the service fee, credited to the agent's wallet when the payment completes. | Pay a bill |
+| A8 | Agent commission is 40% of the service fee by default. The rate is captured when the payment starts, and the commission is credited to the agent's wallet when the payment completes. | Pay a bill |
 | A9 | Re-queries run at +1, +5 and +15 minutes measured from entering `Unknown`, not from the previous retry. | State |
 | A11 | Audit records are written in the same transaction as the money movement. | Pay a bill |
 
