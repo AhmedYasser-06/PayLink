@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 import { AccountsWalletModule } from './accounts-wallet/accounts-wallet.module';
 import { adminAudit, AuditRecordsController, AuditRecordsModule } from './audit/audit-records';
 import { AuditModule } from './audit/audit.module';
 import { databaseOptions } from './database/database.options';
+import { EVENT_BUS, EventBus } from './events/domain-events';
 import { EventsModule } from './events/events.module';
+import { PaymentOutcomePublisher } from './events/payment-outcome-events';
 import { HealthController } from './health.controller';
 import {
   BillerAdminModule,
@@ -40,5 +43,16 @@ const payments = PaymentsModule.register([AuditRecordsModule, accounts, billers]
     ReconciliationModule.register([accounts, payments]),
   ],
   controllers: [HealthController, AuditRecordsController],
+  providers: [
+    {
+      provide: PaymentOutcomePublisher,
+      inject: [DataSource, EVENT_BUS],
+      useFactory: (dataSource: DataSource, bus: EventBus) => {
+        const publisher = new PaymentOutcomePublisher(dataSource, bus);
+        dataSource.subscribers.push(publisher);
+        return publisher;
+      },
+    },
+  ],
 })
 export class AppModule {}

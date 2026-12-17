@@ -40,6 +40,11 @@ export class PaymentService {
     private readonly biller: BillerPort,
     private readonly audit: AuditPort,
     private readonly settings: SettingsPort,
+    // Tells Notifications about a completed or refunded payment, after the commit.
+    private readonly onOutcome: (
+      manager: EntityManager,
+      payment: Payment,
+    ) => Promise<void> = () => Promise.resolve(),
   ) {}
 
   async payBill(request: PayBillRequest): Promise<Payment> {
@@ -168,6 +173,10 @@ export class PaymentService {
           );
         }
         break;
+    }
+    const now = payment.lifecycle.status;
+    if (now === PaymentStatus.Completed || now === PaymentStatus.Refunded) {
+      await this.onOutcome(manager, payment);
     }
     return payment;
   }
