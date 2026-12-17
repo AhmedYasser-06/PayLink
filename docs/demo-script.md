@@ -1,12 +1,13 @@
 # PayLink — Demo Video Script (8 minutes)
 
-Each person records their own segment as a screen recording with voice; Person 4 joins the clips. Rehearse once on a clean `docker compose up --build` before recording. Payment, wallet and biller endpoint paths are taken from Swagger at http://localhost:3000/api/docs once Persons 1–3 merge them (TODO: fill in the exact paths below).
+Each person records their own segment as a screen recording with voice; Person 4 joins the clips. Rehearse once on a clean `docker compose up --build` before recording. Every call below was run against the full stack on 2026-12-18 and works. Use Swagger at http://localhost:3000/api/docs: click **Authorize** and paste the token from login.
 
 ## Before recording
 
 - [ ] `docker compose down -v && docker compose up --build`, so you start from an empty database.
 - [ ] `cli/` installed (`cd cli && npm install`).
-- [ ] A test customer with a known id, for example `cust-demo`; write its id here: TODO.
+- [ ] Admin login (created on startup by compose): `admin@paylink.local` / `local-admin-passcode`.
+- [ ] Service ids (seeded): ElectroCo `20000000-0000-4000-8000-000000000001`, AquaCo `20000000-0000-4000-8000-000000000002`, TopUpNet `20000000-0000-4000-8000-000000000003`.
 - [ ] A small commit ready to merge to `main` for the pipeline segment (for example a README typo fix).
 - [ ] Terminal font enlarged; notifications and personal tabs closed.
 
@@ -28,25 +29,27 @@ Say: "PayLink lets customers top up a wallet and pay bills to simulated billers.
 ## 2. Start the system (0:40–1:40) — Person 4
 
 1. Show the two commands from the README: `git clone ...` and `docker compose up --build`.
-2. `docker compose ps`: point out `app`, `db`, `redis`, `notifications-worker`, `reconciliation-worker` (and the mock billers, once Person 2 adds them to compose).
+2. `docker compose ps`: point out `app`, `db`, `redis`, `notifications-worker`, `reconciliation-worker` and the mock billers `electroco`, `aquaco`, `topupnet`.
 3. `npx tsx src/index.ts health` in `cli/`, which prints `{"status":"ok"}`.
 4. Open http://localhost:3000/api/docs and scroll the endpoint list briefly.
 
 ## 3. Pay a bill through a mock biller (1:40–3:40) — Person 1, then Person 3
 
-1. Person 1: top up the customer's wallet (TODO: endpoint), for example `"500.00"` EGP, then show the balance.
-2. Person 3: run a bill inquiry on ElectroCo (TODO: endpoint) and show the amount due.
-3. Person 3: pay the bill (TODO: endpoint) with an idempotency key. Show the status `Completed`, the fee `2.50` and the new balance.
-4. Send the same request again with the same key and show that the result is the same and there is no second charge (hard case 1).
-5. `npx tsx src/index.ts audit <paymentId>`: show the audit records with who, when and why.
-6. `npx tsx src/index.ts notifications cust-demo`: show the SMS, email and push with status `sent`.
+1. Person 1: `POST /accounts` with `{"fullName":"Sara Demo","phoneNumber":"+201012345678","email":"sara@demo.local","passcode":"a long passcode"}`, then `POST /accounts/login` with the email and passcode. Copy the `id` and the `token`; Authorize with the token.
+2. Person 1: `POST /wallet/top-ups` with `{"amount":"500.00","cardLast4":"4242"}`, then `GET /wallet`: available `500.00`, held `0.00`, one `TOP_UP` entry.
+3. Person 3: `POST /services/20000000-0000-4000-8000-000000000001/inquiry` with `{"inputs":{"meterNumber":"123"}}`: amount `350.00`, fee `2.50`, total `352.50`, and the `billerId`.
+4. Person 3: `POST /payments` with header `Idempotency-Key: demo-1` and `{"beneficiaryAccountId":"<id>","billerId":"<billerId>","serviceId":"20000000-0000-4000-8000-000000000001","billInputs":{"meterNumber":"123"},"amount":"350.00","confirmedTotal":"352.50"}`: status `Completed`. ElectroCo here is the v2 API (piasters, signed requests).
+5. Send the same request again with the same key: same `reference`. `GET /wallet` shows `147.50`, charged once (hard case 1).
+6. Log in as admin, Authorize with that token, `GET /audit/records`: the top-up, the hold, the capture and the fee income, each with who, when and why.
+7. `docker compose logs notifications-worker`: the SMS, email and push "...to ElectroCo is complete. Amount 350.00 EGP + fee 2.50 EGP = 352.50 EGP."
 
 ## 4. Failed payment, refund and SMS (3:40–5:30) — Person 2, then Person 4
 
-1. Person 2: pay an AquaCo bill that the mock biller refuses (TODO: the account number that triggers refusal in the mock).
-2. Show the payment history: `Failed`, then `Refunded`, and the balance back to its value before the payment (hard case 3).
-3. Person 4: `npx tsx src/index.ts notifications cust-demo` shows the failure SMS with the refusal reason.
-4. Person 4 (if time allows, 30 s): stop the SMS provider or switch it to failing (TODO: how, after the notifications module is merged), pay again, and show that the payment still completes while the SMS shows `attempts: 3` and `undelivered` (hard case 5).
+1. Person 2: switch the AquaCo mock to refuse: `curl -X POST localhost:4002/control -H "content-type: application/json" -d '{"mode":"refuse"}'`.
+2. Person 2: inquiry on AquaCo `20000000-0000-4000-8000-000000000002` with `{"inputs":{"customerNumber":"555"}}`, then `POST /payments` with a new key: status `Refunded`, `failureReason` "The amount is higher than the bill".
+3. `GET /wallet`: a `HOLD` then a `RELEASE` of the same amount; available is back where it was (hard case 3). Switch the mock back with `{"mode":"ok"}`.
+4. Person 4: `docker compose logs notifications-worker` shows the failure SMS with the reason.
+5. Person 4 (30 s): the simulated SMS provider has no live off switch, so show hard case 5 as its test: `cd backend && npm test -- notification-retry` (1 + 3 attempts, then `undelivered`, payment still completes).
 
 ## 5. Pipeline deploys, health check (5:30–7:30) — Person 4
 
@@ -58,7 +61,7 @@ Say: "PayLink lets customers top up a wallet and pay bills to simulated billers.
 
 ## 6. Wrap-up (7:30–8:00) — Person 1
 
-Show the team table: who led which module. Mention the coverage number and that all eight hard cases have automated tests (TODO: only say this if it is true at recording time).
+Show the team table: who led which module. Mention the coverage number and that all eight hard cases have automated tests (true: one test per hard case, see the report's test table).
 
 ## Recording notes
 
