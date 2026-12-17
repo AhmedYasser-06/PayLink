@@ -1,9 +1,18 @@
-import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { EVENT_BUS, type EventBus } from '../events/domain-events';
 import type { ChannelName, NotificationChannels } from './notification-channels';
 import { TemplateName, templates } from './notification-templates';
 
 export const NOTIFICATION_CHANNELS = 'NOTIFICATION_CHANNELS';
+export const NOTIFICATION_RETRY = 'NOTIFICATION_RETRY';
+
+export interface RetryPolicy {
+  retries: number;
+  delayMs: number;
+}
+
+// Brief: a failed SMS/email is retried 3 times, then marked undelivered.
+export const DEFAULT_RETRY: RetryPolicy = { retries: 3, delayMs: 500 };
 
 export interface Notification {
   id: string;
@@ -27,6 +36,7 @@ export class NotificationService implements OnModuleInit {
   constructor(
     @Inject(EVENT_BUS) private readonly bus: EventBus,
     @Inject(NOTIFICATION_CHANNELS) private readonly channels: NotificationChannels,
+    @Optional() @Inject(NOTIFICATION_RETRY) private readonly retry: RetryPolicy = DEFAULT_RETRY,
   ) {}
 
   onModuleInit(): void {
@@ -68,13 +78,21 @@ export class NotificationService implements OnModuleInit {
 
   // Never throws: a delivery failure must not reach the payment that published the event.
   private async deliver(n: Notification): Promise<void> {
-    n.attempts += 1;
-    try {
-      await this.channels[n.channel].send(n.recipientId, n.body);
-      n.status = 'sent';
-    } catch (err) {
-      n.status = 'undelivered';
-      this.logger.warn(`${n.channel} ${n.id} undelivered: ${String(err)}`);
+    const maxAttempts = 1 + this.retry.retries;
+    while (n.attempts < maxAttempts) {
+      n.attempts += 1;
+      try {
+        await this.channels[n.channel].send(n.recipientId, n.body);
+        n.status = 'sent';
+        return;
+      } catch (err) {
+        this.logger.warn(`${n.channel} ${n.id} attempt ${n.attempts} failed: ${String(err)}`);
+        if (n.attempts < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, this.retry.delayMs));
+        }
+      }
     }
+    n.status = 'undelivered';
+    this.logger.warn(`${n.channel} ${n.id} undelivered after ${n.attempts} attempts`);
   }
 }
