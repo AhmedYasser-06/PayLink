@@ -60,7 +60,8 @@ Dotted arrows are not connected yet.
 | Part | State |
 |---|---|
 | Payments calls Fees directly | Built and tested |
-| Payments calls wallet, biller, audit and settings interfaces | Built, but not connected to the real modules |
+| Payments reads settings through an interface | Connected to Person 4's settings inside `PaymentsModule` |
+| Payments calls wallet, biller and audit interfaces | Built, but not connected to the real modules |
 | Event bus, Redis and both workers | Built by Person 4, who tested an event through Redis to the notifications worker |
 | Payments publishes events | Not built |
 | Event for an `Unknown` payment | Missing. Hard case 2 requires telling the customer that the payment is being processed |

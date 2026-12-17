@@ -9,6 +9,9 @@ import { AccountStatusService } from '../../accounts-wallet/account-status';
 import { Account, Wallet } from '../../accounts-wallet/accounts-wallet.types';
 import { PaymentFraudPipeline } from '../../accounts-wallet/payment-checks';
 import { WalletLedgerService } from '../../accounts-wallet/wallet-ledger';
+import { AuditModule } from '../../audit/audit.module';
+import { SettingsModule } from '../../settings/settings.module';
+import { SettingsService } from '../../settings/settings.service';
 import { FeeRuleEntity } from '../fees/infrastructure/fee-rule.entity';
 import { PaymentFollowUpService } from './application/payment-follow-up.service';
 import {
@@ -18,15 +21,14 @@ import {
   BILLER,
   BILLER_INTERACTIONS,
   BillerResponse,
-  SETTINGS,
 } from './application/payment-ports';
 import { Payment } from './domain/payment';
 import { PaymentsModule } from './payments.module';
 import { PaymentResponse } from './presentation/payment.dto';
 
 // The hard cases of the brief that concern payments, over HTTP. Real: Nest,
-// PostgreSQL, and the wallet and fraud code of accounts-wallet. Fake: login,
-// biller, interaction log, audit and settings. That wallet keeps its data in
+// PostgreSQL, the settings, and the wallet and fraud code of accounts-wallet.
+// Fake: login, biller, interaction log and fee income audit. That wallet keeps its data in
 // memory, so these tests do not prove one charge after a crash or rollback.
 const url = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = url ? describe : describe.skip;
@@ -87,6 +89,7 @@ describeWithDatabase('PaymentsModule hard cases', () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let app: INestApplication;
   let baseUrl: string;
+  let settings: SettingsService;
 
   beforeAll(async () => {
     database = await createTestDatabase(url!);
@@ -110,20 +113,12 @@ describeWithDatabase('PaymentsModule hard cases', () => {
           },
         },
       },
-      {
-        provide: SETTINGS,
-        useValue: {
-          getPaymentSettings: async () => ({
-            commissionRate: new Decimal('0.4'),
-            callbackTimeoutMinutes: 15,
-            // 10 seconds, 50 times faster.
-            billerTimeoutSeconds: 0.2,
-            statusQueryMinutes: [1, 5, 15],
-          }),
-        },
-      },
     ];
-    @Module({ providers, exports: providers.map((p) => p.provide) })
+    @Module({
+      imports: [AuditModule, SettingsModule],
+      providers,
+      exports: providers.map((p) => p.provide),
+    })
     class OtherModules {}
 
     app = await NestFactory.create(PaymentsModule.register([OtherModules]), {
@@ -139,6 +134,9 @@ describeWithDatabase('PaymentsModule hard cases', () => {
         next();
       },
     );
+    // 10 seconds, 10 times faster.
+    settings = app.get(SettingsService, { strict: false });
+    settings.set('billerTimeoutSeconds', 1, 'test');
     await app.listen(0, '127.0.0.1');
     baseUrl = `${await app.getUrl()}/payments`;
   });
@@ -223,13 +221,13 @@ describeWithDatabase('PaymentsModule hard cases', () => {
 
   it('case 2: an answer after 12 seconds leaves it Unknown with money held', async () => {
     submitPayment.mockImplementation(async () => {
-      await sleep(240);
+      await sleep(1200);
       return { outcome: 'CONFIRMED', billerReference: 'B-1' };
     });
     const id = await register('1000.00');
 
     expect((await pay(id)).status).toBe('Unknown');
-    await sleep(100);
+    await sleep(400);
     expect(balance(id)).toEqual({ available: '647.50', held: '352.50' });
   });
 
@@ -280,6 +278,13 @@ describeWithDatabase('PaymentsModule hard cases', () => {
     expect(
       addCallback.mock.calls.map(([, , result]) => result.isDuplicate),
     ).toEqual([false, true]);
+  });
+
+  it('takes the fee from fee_rules, not from the settings', async () => {
+    settings.set('electricityFee', '9.99', 'test');
+    const id = await register('1000.00');
+
+    expect((await pay(id)).serviceFee).toBe('2.50');
   });
 
   it('rejects a payment above the daily limit', async () => {

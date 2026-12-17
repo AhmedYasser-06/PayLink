@@ -48,6 +48,6 @@ The workers in [ADR-002](ADR-002-module-communication.md) do not use the databas
 
 ## Current state
 
-Fee values exist in two places: our `fee_rules` table and Person 4's settings. We propose `fee_rules` as the only source, because it allows a different fee for each service. Person 4 has not confirmed this yet. Until it is settled, a fee changed in the settings does not affect payments.
+Fee values exist in two places: our `fee_rules` table and Person 4's settings. We propose `fee_rules` as the only source, because it allows a different fee for each service. Person 4 has not confirmed this yet. Payments ignores the fee values in the settings, so a fee changed there does not affect payments.
 
 The Payments and Fees migrations were tested on PostgreSQL 18.6 with small stand-ins for the other modules' tables. They have not been tested with the real tables or with PostgreSQL 17, the version in Docker Compose.

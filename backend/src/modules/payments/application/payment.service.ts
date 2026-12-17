@@ -244,11 +244,12 @@ export class PaymentService {
   }
 
   private async send(payment: Payment): Promise<Payment> {
-    // Saved before the call, so a crash never hides a payment that was sent.
-    await this.markSent(payment.id);
+    // Read first: with invalid settings the payment stays held and unsent.
     const { billerTimeoutSeconds } = await this.settings.getPaymentSettings(
       this.manager,
     );
+    // Saved before the call, so a crash never hides a payment that was sent.
+    await this.markSent(payment.id);
     const response = await callBiller(
       () => this.biller.submitPayment(payment),
       billerTimeoutSeconds,

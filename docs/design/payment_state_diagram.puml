@@ -21,19 +21,19 @@ Unknown : entry / tell customer "being processed"; schedule re-query 1 at +1 min
 Unknown : requeryInconclusive [attempt < 3] / schedule next re-query at +5, then +15 min from entering Unknown (A9)
 Unknown : requeryInconclusive [attempt = 3] / stop retrying and wait for reconciliation
 
-[*] --> Initiated : paymentRequested [new idempotency key]\n/ assign unique reference
+[*] --> Initiated : paymentRequested [valid request, confirmed total,\nnew idempotency key] / assign unique reference
 
-Initiated --> Rejected : validationOrRiskCheckFailed\n(invalid request, limit, velocity, blocked account) (A3)
+Initiated --> Rejected : riskCheckFailed\n(limit, velocity, blocked account) (A3)
 Initiated --> Rejected : insufficientFunds (A3)
 Initiated --> FundsHeld : checksPassed [available >= total]\n/ append HOLD ledger entry
 
-FundsHeld --> SentToBiller : requestSentToBiller
+FundsHeld --> SentToBiller : sending saved, then request sent\n(also by the recovery job after a crash)
 
-SentToBiller --> Completed : billerSuccess\n(sync answer or first success callback)\n/ append CAPTURE; credit commission if agent-initiated
+SentToBiller --> Completed : billerSuccess\n(sync answer or first success callback)\n/ append CAPTURE; record fee income;\ncredit commission if agent-initiated
 SentToBiller --> Failed : billerFailure\n(sync refusal or first failed callback)
-SentToBiller --> Unknown : billerTimeout [no answer within 10 s,\nor no TopUpNet callback within 15 min of "accepted"] (Q4)
+SentToBiller --> Unknown : noResult [no answer within 10 s, connection error,\ncrash while waiting, or no TopUpNet callback within 15 min of "accepted"] (Q4)
 
-Unknown --> Completed : verifiedSuccess (A5)\n/ append CAPTURE; credit commission if agent-initiated
+Unknown --> Completed : verifiedSuccess (A5)\n/ append CAPTURE; record fee income;\ncredit commission if agent-initiated
 Unknown --> Failed : verifiedFailure (A5)
 
 Failed --> Refunded : failureRecorded\n/ append RELEASE ledger entry (held -> available)
@@ -45,6 +45,8 @@ Refunded --> [*]
 note right of Initiated
   Same idempotency key again (any state): no new payment,
   no state change; the original result is returned (US-10).
+  Invalid amount, not allowed payer or changed total:
+  the request is refused and no payment is created.
 end note
 
 note bottom of SentToBiller
@@ -53,7 +55,7 @@ note bottom of SentToBiller
   Only the first valid result is applied.
 end note
 
-note right of Unknown
+note left of Unknown
   Verified = confirmed by re-query, or a callback,
   or support-reviewed reconciliation (A5, Q5).
   Reconciliation differences are flagged, not applied
@@ -68,6 +70,8 @@ note left of Completed
 end note
 
 legend right
+  Built in Payment Processing. Not built yet: customer messages
+  and reconciliation evidence.
   Final (US-11): Completed, Rejected, Refunded. Failed is transient.
   Notifications (US-22, US-23) and audit records (US-25) are side effects
   of transitions, not states.

@@ -189,7 +189,7 @@ To check that the tests detect errors, three rules were broken one at a time and
 | Tier boundary changed from "at most 200" to "below 200" | 1 |
 | Minimum percentage fee removed | 2 |
 
-## 6. Proposed critique (AI draft, pending Person 3's review)
+## 6. Proposed critique (AI draft)
 
 Benefits:
 
@@ -205,4 +205,4 @@ Trade-offs and points to question:
 
 ## 7. Person 3's critique
 
-_To be written by Person 3._
+The Strategy Pattern makes adding new fee calculation rules easier without modifying existing strategies. Although the current formulas are simple enough for if/else statements, I think Strategy is more suitable for future expansion.

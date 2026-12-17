@@ -121,6 +121,8 @@ The code below is the AI proposal as approved in the original task.
 
 Later change (persistence task): `PaymentLifecycle` now takes an optional starting status, so a saved payment resumes from its saved status. `payment-state.ts` gained a lookup from status to state class for this. The transition rules did not change, and the original 61 tests still pass.
 
+Later change (orchestration tasks): `PaymentService` now uses the lifecycle and locks the payment row in PostgreSQL before every later change of status. This covers the last point in section 6. Simultaneous callbacks were tested.
+
 `payment-state.ts`:
 
 ```ts
@@ -291,7 +293,7 @@ The 61 tests are: 1 initial status, 9 allowed transitions, 47 refused operations
 
 To check that the tests detect errors, `markRefunded` was temporarily allowed from `Unknown`. Two tests failed, as they should. The change was then removed.
 
-## 6. Proposed critique (AI draft, pending Person 3's review)
+## 6. Proposed critique (AI draft)
 
 Benefits:
 
@@ -308,4 +310,4 @@ Trade-offs and points to question:
 
 ## 7. Person 3's critique
 
-_To be written by Person 3._
+The State Pattern makes payment transitions clearer and easier to maintain. Although using eight separate classes increases the amount of code, I think it is justified by the complexity of the payment lifecycle. However, the pattern alone does not solve concurrency issues.
