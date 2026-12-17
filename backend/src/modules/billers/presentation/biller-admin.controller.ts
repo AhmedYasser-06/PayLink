@@ -17,7 +17,7 @@ import { AuthGuard, Roles } from '../../../accounts-wallet/auth.guard';
 import {
   BillerAdminError,
   BillerAdminService,
-  NewService,
+  type NewService,
 } from '../application/biller-admin.service';
 
 // FR-6: an admin adds, edits and disables billers and services.

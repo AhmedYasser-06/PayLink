@@ -1,5 +1,5 @@
 import { DomainEvent, InProcessEventBus } from '../events/domain-events';
-import { LoggingReconciliationHandler, subscribeReconciliation } from './reconciliation-handler';
+import { subscribeReconciliation } from './reconciliation-handler';
 
 describe('subscribeReconciliation', () => {
   it('publishes reconciliation.report.ready after a settlement file is received', async () => {
@@ -8,7 +8,6 @@ describe('subscribeReconciliation', () => {
     bus.subscribe('reconciliation.report.ready', (e) => {
       reports.push(e);
     });
-    subscribeReconciliation(bus, new LoggingReconciliationHandler());
     subscribeReconciliation(bus, { reconcile: async () => ({ differences: 0 }) });
 
     await bus.publish({
