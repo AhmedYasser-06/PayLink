@@ -21,6 +21,7 @@ services:
 
   app:
     build: ./backend
+    image: paylink-app:latest
     ports:
       - "3000:3000"
     environment:
