@@ -1,6 +1,6 @@
 import { EntityManager } from 'typeorm';
 import { IdempotencyConflictError } from '../domain/idempotency-conflict.error';
-import { isSameRequest, Payment } from '../domain/payment';
+import { isSameRequest, Payment, PaymentRequestData } from '../domain/payment';
 import {
   isIdempotencyKeyViolation,
   PaymentRepository,
@@ -19,18 +19,28 @@ export async function createPayment(
     if (!isIdempotencyKeyViolation(error)) {
       throw error;
     }
-    const existing = await new PaymentRepository(manager).findByIdempotencyKey(
-      payment.initiatorAccountId,
-      payment.idempotencyKey,
-    );
+    const existing = await findExistingPayment(manager, payment);
     if (!existing) {
       throw error;
     }
-    if (!isSameRequest(existing, payment)) {
-      throw new IdempotencyConflictError(payment.idempotencyKey);
-    }
     return { payment: existing, created: false };
   }
+}
+
+// Refuses a key that was already used for different payment data.
+export async function findExistingPayment(
+  manager: EntityManager,
+  request: PaymentRequestData &
+    Pick<Payment, 'initiatorAccountId' | 'idempotencyKey'>,
+): Promise<Payment | null> {
+  const existing = await new PaymentRepository(manager).findByIdempotencyKey(
+    request.initiatorAccountId,
+    request.idempotencyKey,
+  );
+  if (existing && !isSameRequest(existing, request)) {
+    throw new IdempotencyConflictError(request.idempotencyKey);
+  }
+  return existing;
 }
 
 // Inside an outer transaction this is a savepoint, so a duplicate key does not

@@ -1,6 +1,7 @@
-import { EntityManager, QueryFailedError } from 'typeorm';
+import { EntityManager, IsNull, LessThan, QueryFailedError } from 'typeorm';
 import { Payment, PaymentStatusChange } from '../domain/payment';
 import { PaymentLifecycle } from '../domain/payment-lifecycle';
+import { PaymentStatus } from '../domain/payment-status';
 import { PaymentStatusHistoryEntity } from './payment-status-history.entity';
 import { PaymentEntity } from './payment.entity';
 
@@ -47,6 +48,28 @@ export class PaymentRepository {
     if (result.affected !== 1) {
       throw new Error(`Payment not found: ${payment.id}`);
     }
+  }
+
+  // Locks the row until the transaction ends.
+  async findByIdForUpdate(id: string): Promise<Payment | null> {
+    const row = await this.manager.findOne(PaymentEntity, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    return row && toPayment(row);
+  }
+
+  // Held but not sent, or sent without any recorded answer.
+  async findInterrupted(before: Date): Promise<Payment[]> {
+    const rows = await this.manager.findBy(PaymentEntity, [
+      { status: PaymentStatus.FundsHeld, updatedAt: LessThan(before) },
+      {
+        status: PaymentStatus.SentToBiller,
+        acceptedAt: IsNull(),
+        sentAt: LessThan(before),
+      },
+    ]);
+    return rows.map(toPayment);
   }
 
   async findByReference(reference: string): Promise<Payment | null> {
