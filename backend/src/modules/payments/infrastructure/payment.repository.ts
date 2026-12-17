@@ -1,3 +1,4 @@
+import { Decimal } from 'decimal.js';
 import { EntityManager, IsNull, LessThan, QueryFailedError } from 'typeorm';
 import { Payment, PaymentStatusChange } from '../domain/payment';
 import { PaymentLifecycle } from '../domain/payment-lifecycle';
@@ -98,6 +99,31 @@ export class PaymentRepository {
       idempotencyKey,
     });
     return row && toPayment(row);
+  }
+
+  // For the daily limit and the velocity rule. The day starts at midnight in
+  // Egypt. Rejected and refunded payments count only for the velocity rule.
+  async getUsage(
+    initiatorAccountId: string,
+    now: Date,
+    windowSeconds: number,
+  ): Promise<{ spentToday: Decimal; recentPayments: number }> {
+    const [row] = await this.manager.query<{ spent: string; recent: number }[]>(
+      `SELECT
+         coalesce(sum(total_amount) FILTER (
+           WHERE status IN ('FundsHeld', 'SentToBiller', 'Unknown', 'Completed')
+             AND created_at >= day_start), 0) AS spent,
+         count(*) FILTER (
+           WHERE created_at > $2::timestamptz - make_interval(secs => $3)
+         )::int AS recent
+       FROM payments, (SELECT date_trunc('day', $2::timestamptz, 'Africa/Cairo')
+         AS day_start) AS today
+       WHERE initiator_account_id = $1
+         AND created_at >= least(
+           day_start, $2::timestamptz - make_interval(secs => $3))`,
+      [initiatorAccountId, now, windowSeconds],
+    );
+    return { spentToday: new Decimal(row.spent), recentPayments: row.recent };
   }
 
   async addStatusChange(change: PaymentStatusChange): Promise<void> {

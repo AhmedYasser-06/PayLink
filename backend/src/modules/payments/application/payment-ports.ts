@@ -17,7 +17,7 @@ export interface AccountsWalletPort {
   getAccount(
     manager: EntityManager,
     accountId: string,
-  ): Promise<{ role: AccountRole; walletId: string }>;
+  ): Promise<{ role: AccountRole; walletId: string | null } | null>;
   // Returns why the payment is not allowed, or null when it is.
   checkPayment(
     manager: EntityManager,

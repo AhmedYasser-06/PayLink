@@ -16,7 +16,6 @@ export interface Account {
   id: string;
   name: string;
   email?: string;
-  passcode?: string;
   role: AccountRole;
   verificationLevel: VerificationLevel;
   isBlocked: boolean;
@@ -43,14 +42,6 @@ export interface WalletBalance {
   available: string;
   held: string;
   currency: 'EGP';
-}
-
-export interface AuthSession {
-  sessionId: string;
-  accountId: string;
-  role: AccountRole;
-  verificationLevel: VerificationLevel;
-  loggedInAt: string;
 }
 
 export interface TopUpResult {

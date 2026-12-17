@@ -37,7 +37,7 @@ We borrow one idea from the hexagonal style. Payments reaches the wallet, biller
 | Part | State |
 |---|---|
 | Payments and Fees | Built in layers under `backend/src/modules/` |
-| Accounts, Wallet and Fraud | Built in `backend/src/accounts-wallet/`, as a flat folder with in-memory data |
+| Accounts, Wallet and Fraud | Built in `backend/src/accounts-wallet/`, as a flat folder with data in PostgreSQL |
 | Events, Notifications, Audit and Settings | Built in their own folders under `backend/src/`, with in-memory data |
 | Biller Catalog, Biller Integration and Reconciliation | Not in the repository yet, except a placeholder reconciliation worker |
 | Running application | Contains health, notifications, audit and settings. `PaymentsModule` is not registered yet |

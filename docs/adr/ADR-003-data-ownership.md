@@ -8,7 +8,7 @@
 
 ## Context
 
-The design has 24 tables shared by several modules. If every module can write every table, nobody can guarantee rules such as "a wallet never goes below zero". A completed payment must also save its status, the wallet capture, the fee income and the commission together.
+The design has 25 tables shared by several modules. If every module can write every table, nobody can guarantee rules such as "a wallet never goes below zero". A completed payment must also save its status, the wallet capture, the fee income and the commission together.
 
 ## Options
 
@@ -26,7 +26,7 @@ We use **one PostgreSQL database, and each table has one owning module**. Only t
 |---|---|---|
 | Payment Processing | `payments`, `payment_status_history` | Built |
 | Fees and Commissions | `fee_rules`, `promotions`, `commissions`, `fee_income` | Built |
-| Accounts and Wallet | `accounts`, `wallets`, `ledger_entries`, `fund_holds`, `top_ups` | Missing |
+| Accounts and Wallet | `accounts`, `wallets`, `sessions`, `ledger_entries`, `fund_holds`, `top_ups` | Built |
 | Biller Catalog | `billers`, `biller_services`, `required_input_fields` | Missing |
 | Biller Integration | `biller_interactions` | Missing |
 | Notifications | `notifications`, `notification_templates` | Missing |
@@ -34,7 +34,7 @@ We use **one PostgreSQL database, and each table has one owning module**. Only t
 | Audit (Person 4) | `audit_records` | Missing |
 | Settings (Person 4) | `system_settings` | Missing |
 
-Fraud Checks owns no tables. Notifications, Audit, Settings and the wallet have code, but they keep their data in memory until their tables exist.
+Fraud Checks owns no tables. Notifications, Audit and Settings have code, but they keep their data in memory until their tables exist.
 
 The workers in [ADR-002](ADR-002-module-communication.md) do not use the database yet. They should use this database with the same owners. A separate database for each worker would be safer to change, but the reports need payment data and the project does not need that cost.
 
@@ -50,4 +50,4 @@ The workers in [ADR-002](ADR-002-module-communication.md) do not use the databas
 
 Fee values exist in two places: our `fee_rules` table and Person 4's settings. We propose `fee_rules` as the only source, because it allows a different fee for each service. Person 4 has not confirmed this yet. Payments ignores the fee values in the settings, so a fee changed there does not affect payments.
 
-The Payments and Fees migrations were tested on PostgreSQL 18.6 with small stand-ins for the other modules' tables. They have not been tested with the real tables or with PostgreSQL 17, the version in Docker Compose.
+The Payments, Fees, Accounts and Wallet migrations were tested together on PostgreSQL 17.12, with small stand-ins for the biller and audit tables. PostgreSQL 17 is the official version. They have not been tested with the real biller and audit tables or in the Docker image.

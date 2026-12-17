@@ -96,7 +96,7 @@ Three protections were removed one at a time to check the tests. Without the uni
 
 ## 8. Limits
 
-- The tests do not use the real tables of the other modules, or PostgreSQL 17.
+- The tests do not use the real tables of the other modules. The three stages above ran on PostgreSQL 18.6. The same tests passed later on PostgreSQL 17.12.
 - The test that runs a payment workflow once uses a fake. It does not prove that a wallet is charged once.
 - Holding funds is not part of `createPayment` yet. Payment and wallet changes are not atomic until they share one transaction.
 

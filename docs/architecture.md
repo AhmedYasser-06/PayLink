@@ -13,7 +13,7 @@ Design references:
 - *PayLink Year Work Project — Student Brief*, sections 2.2–2.7, 3.1–3.4 and 4.
 - `docs/requirements.md` — requirements baseline prepared by Person 1 (aligned with this document on 2026-11-25).
 - `docs/design/domain-class.puml` — Domain Class Diagram v0.5.
-- `docs/design/erd.puml` — PostgreSQL ERD v1.2 (24 tables).
+- `docs/design/erd.puml` — PostgreSQL ERD v1.2 (25 tables).
 
 | Status | Meaning |
 |---|---|
@@ -63,8 +63,8 @@ These identifiers are reserved consistently for the three ADRs to be completed i
 | Backend | NestJS, TypeScript | Confirmed; modular structure, dependency injection and typed contracts. |
 | Database | PostgreSQL | Confirmed; exact decimals, transactional locking and constraints needed by ERD v1.2. |
 | Runtime and package manager | Node.js 24 LTS; npm with `package-lock.json` | Confirmed; used by the skeleton, the `node:24-alpine` Docker image and CI. |
-| ORM and migrations | TypeORM + PostgreSQL driver; reviewed SQL migrations | Used by Payments and Fees. The application has no shared database connection yet. |
-| Financial arithmetic | `decimal.js` | Used by Payments and Fees. The wallet calculates in whole cents stored as a JavaScript `number`, and checks the safe range. |
+| ORM and migrations | TypeORM + PostgreSQL driver; reviewed SQL migrations | Used by Payments, Fees, Accounts and Wallet. The application has no shared database connection yet. |
+| Financial arithmetic | `decimal.js` | Used by Payments, Fees, Wallet and the fraud checks. |
 | REST and API documentation | NestJS controllers; `@nestjs/swagger` | Used. Swagger UI is served at `/api/docs`. |
 | Validation | Checks written in each module | Used. `class-validator` was not needed. |
 | Biller clients | Native `fetch` on compatible Node.js runtime; XML parser such as `fast-xml-parser` | Proposed; simple HTTP integration and XML handling without implementing a SOAP framework. Existing compatible HTTP client may be retained. |
@@ -103,7 +103,7 @@ Arrows show runtime collaboration, not a requirement for the domain to import in
 
 | Module | Responsibilities and public operations (illustrative) | Owned tables |
 |---|---|---|
-| Accounts and Wallet | Account identity, verification, blocking, wallet creation, top-ups, `holdFunds`, `captureHold`, `releaseHold`, commission credit | `accounts`, `wallets`, `ledger_entries`, `fund_holds`, `top_ups` |
+| Accounts and Wallet | Account identity, verification, blocking, wallet creation, top-ups, `holdFunds`, `captureHold`, `releaseHold`, commission credit | `accounts`, `wallets`, `sessions`, `ledger_entries`, `fund_holds`, `top_ups` |
 | Biller Catalog | Manage billers/services, required inputs, activation and lookup | `billers`, `biller_services`, `required_input_fields` |
 | Payment Processing | `payBill`, idempotency, lifecycle, history, `applyBillerResult`, failed-payment refund | `payments`, `payment_status_history` |
 | Biller Integration | Adapter selection, inquiry, submission, callbacks, query scheduling and response normalization | `biller_interactions` |
@@ -114,7 +114,7 @@ Arrows show runtime collaboration, not a requirement for the domain to import in
 | Audit (supporting) | Append-only financial and administrative audit records | `audit_records` |
 | Settings (supporting) | Validated runtime business configuration | `system_settings` |
 
-The ownership mapping covers all 24 tables in ERD v1.2. Payment Processing coordinates financial workflows but must call Wallet to write the ledger and Fees and Commissions to record income and commissions. Reconciliation supplies evidence through the Payment Processing interface rather than updating payment statuses itself. Fraud rules obtain usage through a narrow read interface supplied by Payments (or receive the usage facts from the orchestrator), avoiding circular NestJS dependencies. Biller Integration forwards normalized results to the payment application handler; callbacks and scheduler entry points are wired at the application boundary, rather than making the adapter depend on Payment Processing internals.
+The ownership mapping covers all 25 tables in ERD v1.2. Payment Processing coordinates financial workflows but must call Wallet to write the ledger and Fees and Commissions to record income and commissions. Reconciliation supplies evidence through the Payment Processing interface rather than updating payment statuses itself. Fraud rules obtain usage through a narrow read interface supplied by Payments (or receive the usage facts from the orchestrator), avoiding circular NestJS dependencies. Biller Integration forwards normalized results to the payment application handler; callbacks and scheduler entry points are wired at the application boundary, rather than making the adapter depend on Payment Processing internals.
 
 Modules expose selected services through dependency injection. No internal HTTP calls or cross-module repository writes are required in the monolith. When an operation spans multiple modules, all writes use the same database transaction context. Read-only reporting may use approved queries or views without granting write ownership.
 
@@ -154,7 +154,7 @@ Completed, Rejected and Refunded are final. Accepted is a biller response, not a
 
 ### 5.3 Transaction boundaries and concurrency
 
-Steps 1 to 3 are built in Payment Processing and tested with PostgreSQL. The wallet and audit writes inside these transactions are still the planned design, because the current wallet and audit log keep their data in memory.
+Steps 1 to 3 are built in Payment Processing and tested with PostgreSQL. The wallet writes inside these transactions. The audit writes are still tested with a stand-in table.
 
 1. **Reserve:** atomically claim the account-scoped idempotency key, create the payment and initial history, lock relevant account and funding wallet rows, read current ledger sums and applicable usage, and validate fraud and balance rules. Reject with a recorded reason if checks fail; otherwise create one active hold, append the HOLD entry and its audit, and record FundsHeld. Commit before external communication.
 2. **Dispatch:** claim submission work in a short transaction and persist SentToBiller and dispatch timing before the network call. Use the original stable PayLink reference. A crash between the persisted dispatch and the external call creates an uncertain dispatch; recovery must not assume the biller did or did not receive it.
@@ -179,14 +179,14 @@ On definitive success, the completion transaction locks the payment and the requ
 
 | Rule | Initial default / interpretation |
 |---|---|
-| Customer daily limits | Basic 5,000 EGP; verified 30,000 EGP. Daily usage includes principal plus service fee (confirmed). Agent limit attribution/tier open. |
+| Customer daily limits | Basic 5,000 EGP; verified 30,000 EGP. Daily usage includes principal plus service fee (confirmed). Agents have the 30,000 EGP limit. The day starts at midnight in Egypt. |
 | Single-payment limits | 5–10,000 EGP, subject to service constraints. Applies to the bill amount without the fee. |
 | Electricity/water fee | 2.50 EGP fixed. |
 | Mobile top-up fee | 1.5%, minimum 1 EGP. |
 | Internet fee | 2 EGP up to 200 EGP; 4 EGP above. |
 | Promotion | Active configured promotion overrides the standard fee to zero. The start and end times are inclusive. |
 | Commission | 40% of service fee on completed agent-assisted payments. |
-| Velocity | More than five payments in 60 seconds triggers a ten-minute block; exact attempt-counting and triggering rule open. |
+| Velocity | More than five payments in 60 seconds triggers a ten-minute block; rejected payments count too, but retries of the same request do not. |
 | Live response / callback | 10 seconds initial live response; TopUpNet 15 minutes from Accepted (confirmed). |
 | Unknown retries | Three status queries at +1, +5 and +15 minutes from entering Unknown. |
 | Notification retries | Three retries after failed SMS/email delivery, then Undelivered. |
@@ -355,22 +355,22 @@ Phase 1 requires a private protected-main repository, pull-request review, Docke
 
 | Risk / open decision | Required action or mitigation |
 |---|---|
-| Authentication and authorization | Login and role-based access are required by the scenario. Local JWT with secure password hashing is a proposal; external identity is an alternative. Do not add credentials to the ERD until the team agrees. Validate ownership and roles at application boundaries. Confirm callback authentication with the mock contract. |
-| Agent daily limit and verification | Keep the applicable account, agent tier/limit and attribution open. Fee-inclusive daily usage and agent-wallet funding are already confirmed. |
-| Daily usage and velocity semantics | Confirm time zone/reset boundary, counted payment states/attempts and the exact sixth-attempt rule. Serialize checks for the applicable account, including active reservations as proposed in the ERD; do not count callbacks or status queries as new payments. |
+| Authentication and authorization | Built: email and passcode, stored as a scrypt hash; 8-hour sessions in the database; roles checked by a guard. Not built: a limit on wrong login attempts, and protection of Person 4's endpoints. |
+| Agent daily limit | Decided: 30,000 EGP. |
+| Daily usage and velocity | Decided: the day starts at midnight in Egypt; held, sent, unknown and completed payments count for the daily limit. |
 | Single-payment limit | Decided: applies to the bill amount. |
 | Monetary rounding and commissions | Decided: round half up to two decimals, capture the rate when the payment starts, and do not record a zero commission. |
 | Catalog and promotions | Decided: promotion start and end times are inclusive, and fee rules belong to individual services. Open: whether an inactive service can exist without a fee rule. |
-| Agent cash top-ups | Confirm how cash settlement with agents is represented; preserve existing top-up and ledger requirements without inventing a settlement workflow. |
+| Agent cash top-ups | Decided: only the customer's wallet changes, and the agent is recorded. Settling the cash with the agent is not built. |
 | Idempotency misuse | Decided: the same key with different data is refused without a charge. |
 | Biller query semantics and correlation | Decided: a pending or missing payment counts as `NO_RESPONSE`. Open with Person 2: whether every TopUpNet callback contains the PayLink reference, whether biller references are unique, and the settlement file format. |
 | Unknown customer communication | Mandatory processing message confirmed; only its delivery channel remains open. |
 | Tooling and deployment | Decided: TypeORM, a database-backed payment job, and Redis with workers. Open: mock billers, PostgreSQL in CI, and a runner for the deploy job. |
 | Service fee source | Proposed: only `fee_rules`. Person 4's settings also contain fee values, and Person 4 must confirm the choice. |
-| Wallet consistency | The in-memory wallet can capture one payment twice after a rollback. See [payments-integration.md](payments-integration.md). |
+| Wallet consistency | Solved in the module by the database wallet, but the running application does not use it yet. |
 | Performance and retries | Retry and crash recovery are tested with fakes. Throughput is not measured. |
 
-**Design-file impact (2026-12-17):** Domain Class Diagram v0.5 and ERD v1.2 add the captured commission rate and the decided rules. The class diagram also shows the State and Strategy classes. The six Payments and Fees tables in the ERD match their migrations. Login credentials are not in the ERD yet.
+**Design-file impact (2026-12-17):** Domain Class Diagram v0.5 and ERD v1.2 add the captured commission rate and the decided rules. The class diagram also shows the State and Strategy classes. The six Payments and Fees tables in the ERD match their migrations. The ERD also contains the passcode hash and the sessions table.
 
 **Requirements alignment (done 2026-11-25):** `requirements.md` now reflects the confirmed idempotency scope, release to the original funding wallet, fee-inclusive daily limits, agent funding, the TopUpNet callback deadline and retry offsets, the mandatory Unknown message, clear failure notifications and safe reconciliation rules (US-10, US-12, US-13/14, US-17/18, US-22, US-26, and Section 5). The behavioral diagrams were aligned with the same rules; their assumptions and resolved questions are listed in `docs/design/README.md`. Person 3 maintains the architectural and database design; Person 4 maintains the delivery foundation.
 

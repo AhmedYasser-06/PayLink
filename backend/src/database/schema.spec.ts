@@ -5,10 +5,18 @@ import { FeeRuleEntity } from '../modules/fees/infrastructure/fee-rule.entity';
 import { PromotionEntity } from '../modules/fees/infrastructure/promotion.entity';
 import { PaymentStatusHistoryEntity } from '../modules/payments/infrastructure/payment-status-history.entity';
 import { PaymentEntity } from '../modules/payments/infrastructure/payment.entity';
+import { ACCOUNTS_WALLET_ENTITIES } from '../accounts-wallet/accounts-wallet.entities';
+import { CreateAccountsAndWallets1797440814000 } from './migrations/1797440814000-create-accounts-and-wallets';
+import { CreateLedger1797440815000 } from './migrations/1797440815000-create-ledger';
 import { CreatePaymentsAndFees1797440814588 } from './migrations/1797440814588-create-payments-and-fees';
 import { CreateCommissions1797440815588 } from './migrations/1797440815588-create-commissions';
 
-const migrations = [new CreatePaymentsAndFees1797440814588(), new CreateCommissions1797440815588()];
+const migrations = [
+  new CreateAccountsAndWallets1797440814000(),
+  new CreatePaymentsAndFees1797440814588(),
+  new CreateLedger1797440815000(),
+  new CreateCommissions1797440815588(),
+];
 
 // Reads the SQL text only. It does not prove that PostgreSQL accepts it.
 describe('entities and migrations', () => {
@@ -28,7 +36,7 @@ describe('entities and migrations', () => {
         const name = table.split(' ')[0];
         return [
           ...table.matchAll(
-            /^ {8}(\w+) (uuid|text|jsonb|integer|timestamptz|numeric\(\d+,\d+\))( PRIMARY KEY| NOT NULL)?/gm,
+            /^ {8}(\w+) (uuid|text|boolean|jsonb|integer|timestamptz|numeric\(\d+,\d+\))( PRIMARY KEY| NOT NULL)?/gm,
           ),
         ].map(
           ([, column, type, required]) =>
@@ -45,6 +53,7 @@ describe('entities and migrations', () => {
         PromotionEntity,
         CommissionEntity,
         FeeIncomeEntity,
+        ...ACCOUNTS_WALLET_ENTITIES,
       ],
     });
     await (dataSource as any).buildMetadatas(); // no connection is opened
@@ -55,7 +64,7 @@ describe('entities and migrations', () => {
       }),
     );
 
-    expect(inEntities).toHaveLength(54);
+    expect(inEntities).toHaveLength(95);
     expect(inMigrations.sort()).toEqual(inEntities.sort());
   });
 });

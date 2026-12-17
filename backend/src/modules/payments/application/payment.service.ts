@@ -232,12 +232,12 @@ export class PaymentService {
   ): Promise<string> {
     const payer = await this.wallet.getAccount(manager, initiatorAccountId);
     const allowed =
-      payer.role === 'agent'
-        ? (await this.wallet.getAccount(manager, beneficiaryAccountId)).role ===
-          'customer'
-        : payer.role === 'customer' &&
+      payer?.role === 'agent'
+        ? (await this.wallet.getAccount(manager, beneficiaryAccountId))
+            ?.role === 'customer'
+        : payer?.role === 'customer' &&
           initiatorAccountId === beneficiaryAccountId;
-    if (!allowed) {
+    if (!allowed || !payer?.walletId) {
       throw new PaymentNotAllowedError();
     }
     return payer.walletId;
@@ -281,16 +281,19 @@ export class PaymentService {
       'Confirmed by the biller',
     );
     await this.wallet.capture(manager, payment);
-    const { role } = await this.wallet.getAccount(
+    const payer = await this.wallet.getAccount(
       manager,
       payment.initiatorAccountId,
     );
+    if (!payer) {
+      throw new Error(`Account not found: ${payment.initiatorAccountId}`);
+    }
     await recordEarnings(
       manager,
       {
         ...payment,
         status: payment.lifecycle.status,
-        initiatorRole: role,
+        initiatorRole: payer.role,
       },
       payment.updatedAt,
       (amount) => this.audit.recordFeeIncome(manager, payment.id, amount),

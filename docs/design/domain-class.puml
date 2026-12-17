@@ -545,13 +545,12 @@ note right of PaymentPolicy
   All defaults are configurable.
   Daily limit uses amount + serviceFee.
   Self-payment: apply customer verification limit.
-  Agent-assisted daily limit: OPEN TEAM DECISION.
-  No assumption about the limit owner or agent tier.
+  Agents have the verified limit of 30,000 EGP.
   Velocity checked on initiating account.
   Count active reservations against the applicable
   daily limit to prevent concurrent bypass.
   Single-payment limit applies to the bill amount.
-  Day boundary remains an open team decision.
+  The day starts at midnight in Egypt.
   More than 5 payments in 60 seconds:
   block initiating account for 10 minutes.
 end note
