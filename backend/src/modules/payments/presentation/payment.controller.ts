@@ -41,7 +41,6 @@ interface AuthenticatedRequest {
   account?: { id: string };
 }
 
-// Not registered in AppModule yet: it needs the real modules behind its ports.
 @Controller('payments')
 export class PaymentController {
   constructor(private readonly payments: PaymentService) {}

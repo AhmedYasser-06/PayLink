@@ -10,7 +10,6 @@ import { PaymentService } from './payment.service';
 const INTERVAL_MS = 30_000;
 
 // All state is in the database, so a restart loses nothing.
-// Not registered in AppModule yet, like PaymentController.
 @Injectable()
 export class PaymentJobs
   implements OnApplicationBootstrap, OnApplicationShutdown

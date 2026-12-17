@@ -6,6 +6,13 @@ import { Payment } from '../domain/payment';
 // What Payment Processing needs from the modules of other team members.
 // Methods that take a manager must do their work in that transaction.
 
+// Injection tokens, because interfaces do not exist at run time.
+export const ACCOUNTS_WALLET = Symbol('AccountsWalletPort');
+export const BILLER = Symbol('BillerPort');
+export const BILLER_INTERACTIONS = Symbol('BillerInteractionPort');
+export const AUDIT = Symbol('AuditPort');
+export const SETTINGS = Symbol('SettingsPort');
+
 export interface AccountsWalletPort {
   getAccount(
     manager: EntityManager,
