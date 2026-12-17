@@ -12,12 +12,46 @@ services:
       interval: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
   app:
     build: ./backend
     ports:
       - "3000:3000"
+    environment:
+      REDIS_URL: redis://redis:6379
+      NOTIFICATIONS_SUBSCRIBE: "false" # notifications-worker is the only notification subscriber
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  notifications-worker:
+    build: ./backend
+    command: ["node", "dist/workers/notifications-worker.js"]
+    environment:
+      REDIS_URL: redis://redis:6379
+    healthcheck:
+      disable: true # the image's healthcheck probes HTTP /health; workers have no HTTP server
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  reconciliation-worker:
+    build: ./backend
+    command: ["node", "dist/workers/reconciliation-worker.js"]
+    environment:
+      REDIS_URL: redis://redis:6379
+    healthcheck:
+      disable: true
+    depends_on:
+      redis:
         condition: service_healthy
 
 volumes:
