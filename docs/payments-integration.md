@@ -1,6 +1,6 @@
 # Payments Integration Status
 
-Checked on 2026-12-17 against `origin/main` (`8b9496e`), which contains all work the team has pushed.
+Checked on 2026-12-17 against `origin/main` (`a2b880e`), which includes Person 4's work.
 
 The Payments and Fees code is packaged as `PaymentsModule`, but it is **not part of the running application yet**. The interfaces it needs are in `backend/src/modules/payments/application/payment-ports.ts`.
 
@@ -10,8 +10,11 @@ The Payments and Fees code is packaged as `PaymentsModule`, but it is **not part
 |---|---|---|
 | 1 | Wallet and fraud checks, in memory | See "Wallet problem" below. Also UUID IDs, agent registration, tables `accounts`, `wallets`, `fund_holds`, `ledger_entries`, and a login guard that sets `request.account.id` |
 | 2 | Nothing pushed | Biller adapters with `submitPayment` and `queryPayment`; tables `billers`, `biller_services`, `biller_interactions`; the callback endpoint, which calls `PaymentFollowUpService.handleCallback` |
-| 4 | Docker and CI | Table `audit_records` and its service; the shared TypeORM connection; PostgreSQL in CI with `TEST_DATABASE_URL`; Swagger setup; `PaymentsModule.register([...])` in `AppModule` |
-| Not decided | Nothing | `system_settings`: commission rate, biller and callback timeouts, query times |
+| 4 | Event bus, notifications, audit and settings, in memory; Docker, CI and Swagger | Table `audit_records` with UUID IDs, saved in our transaction; the shared TypeORM connection; PostgreSQL in CI with `TEST_DATABASE_URL`; `PaymentsModule.register([...])` in `AppModule`; an event for `Unknown` payments; a setting for the 15-minute callback limit |
+
+**Settings:** the commission rate, biller timeout and query times are available. Person 4 owns the settings. We propose that service fees come only from the `fee_rules` table, and Person 4 must confirm this.
+
+**Events:** Payments does not publish `payment.completed` or `payment.failed` yet. These events need the biller's name, which Person 2's catalog must provide.
 
 **To confirm with Person 2:** does every TopUpNet callback include our PayLink reference? If not, we need another safe way to find the payment.
 
@@ -19,7 +22,7 @@ The Payments and Fees code is packaged as `PaymentsModule`, but it is **not part
 
 The wallet must save its entries in the same database transaction as the payment, with at most one hold and one capture or release per payment.
 
-The current wallet cannot do this. In a temporary test, the audit step failed while a payment was being completed. The payment was rolled back, but the wallet kept the capture. When the biller's confirmation arrived again, **the same payment was captured twice**, using money held for another payment.
+The current wallet cannot do this, and neither can the current audit log. In a temporary test, the audit step failed while a payment was being completed. The payment was rolled back, but the wallet kept the capture. When the biller's confirmation arrived again, **the same payment was captured twice**, using money held for another payment.
 
 ## Migration order
 

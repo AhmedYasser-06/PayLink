@@ -29,6 +29,8 @@ The assignment requires a layered or hexagonal modular monolith, at least six mo
 
 ## 2. Architecture decisions
 
+This section is the Phase 1 version. The current decisions are in [docs/adr/](adr/).
+
 ### ADR-001 — Architecture style
 
 **Status: Recommended — Layered Modular Monolith, pending final team approval.**
@@ -295,6 +297,8 @@ At least five distinct, justified patterns are mandatory. The following six are 
 Keep pattern implementations small and focused. Phase 2 must document each applied pattern's problem, code before refactoring, actual AI prompt and answer, critique and final code, plus the repository location. Preserve genuine TDD commit evidence for at least three features.
 
 ## 10. Phase 2 architecture evolution
+
+This section is the Phase 1 proposal. The team now uses Redis instead of RabbitMQ; see [ADR-002](adr/ADR-002-module-communication.md).
 
 For architecture and implementation readiness, Phase 1 requires the design pack and DevOps foundation (empty application and database, initial CI). These are not the complete Phase 1 submission: the Requirements Pack and Prompt Log are also mandatory deliverables under Section 4 of the assignment. Phase 2 first implements the working modular monolith described above. The assignment then requires evolving Notifications and Reconciliation to an event-driven or service-based style. The following is a proposed incremental plan, not a Phase 1 dependency decision.
 
