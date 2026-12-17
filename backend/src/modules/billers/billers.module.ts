@@ -4,10 +4,13 @@ import {
   BILLER,
   BILLER_INTERACTIONS,
 } from '../payments/application/payment-ports';
+import { BillerAdminService } from './application/biller-admin.service';
+import type { AdminAudit } from './application/biller-admin.service';
 import { CatalogService } from './application/catalog.service';
 import { BillerAdapterFactory } from './infrastructure/biller-adapter.factory';
 import { BillerInteractionRepository } from './infrastructure/biller-interaction.repository';
 import { BillerRouter } from './infrastructure/biller-router';
+import { BillerAdminController } from './presentation/biller-admin.controller';
 import { CatalogController } from './presentation/catalog.controller';
 import { TopUpNetCallbackController } from './presentation/topupnet-callback.controller';
 
@@ -63,6 +66,35 @@ export class BillerApiModule {
           inject: [DataSource],
           useFactory: (dataSource: DataSource) =>
             new CatalogService(dataSource.manager, createFactory()),
+        },
+      ],
+    };
+  }
+}
+
+// FR-6: admin endpoints to add, edit and disable billers and services.
+@Module({})
+export class BillerAdminModule {
+  // The imports must export the DataSource and AccountsService (for the login
+  // guard). `audit` writes one audit record per admin action: pass Person 4's.
+  static register(
+    imports: ModuleMetadata['imports'],
+    audit: AdminAudit,
+  ): DynamicModule {
+    return {
+      module: BillerAdminModule,
+      imports,
+      controllers: [BillerAdminController],
+      providers: [
+        {
+          provide: BillerAdminService,
+          inject: [DataSource],
+          useFactory: (dataSource: DataSource) =>
+            new BillerAdminService(
+              dataSource.manager,
+              (key) => createFactory().has(key),
+              audit,
+            ),
         },
       ],
     };

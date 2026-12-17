@@ -13,6 +13,11 @@ const ADAPTERS: Record<string, new (baseUrl: string) => BillerAdapter> = {
 export class BillerAdapterFactory {
   constructor(private readonly urls: Record<string, string>) {}
 
+  // The admin can only register a biller whose adapter exists in the code.
+  has(adapterKey: string): boolean {
+    return adapterKey in ADAPTERS && adapterKey in this.urls;
+  }
+
   create(adapterKey: string): BillerAdapter {
     const Adapter = ADAPTERS[adapterKey];
     const url = this.urls[adapterKey];
