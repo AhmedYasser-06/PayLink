@@ -30,13 +30,53 @@ export interface AccountsWalletPort {
 }
 
 export type BillerResponse =
-  | { outcome: 'CONFIRMED' | 'ACCEPTED'; billerReference: string | null }
+  | { outcome: 'CONFIRMED'; billerReference: string | null }
+  | { outcome: 'ACCEPTED'; billerReference: string | null }
   | { outcome: 'REFUSED'; reason: string }
   | { outcome: 'NO_RESPONSE' };
 
 export interface BillerPort {
-  // Applies the 10 second limit and returns NO_RESPONSE when it passes.
   submitPayment(payment: Payment): Promise<BillerResponse>;
+  // Asks for the result of a payment that was already submitted. REFUSED only
+  // when the biller is definite; pending or not found is NO_RESPONSE.
+  queryPayment(payment: Payment): Promise<BillerResponse>;
+}
+
+// A callback that Biller Integration has already authenticated and parsed.
+export interface BillerCallback {
+  billerId: string;
+  // Unconfirmed: Person 2 must say whether every callback includes it.
+  paymentReference: string;
+  response: Extract<BillerResponse, { outcome: 'CONFIRMED' | 'REFUSED' }>;
+}
+
+// The biller_interactions log, which Biller Integration owns.
+export interface BillerInteractionPort {
+  countStatusQueries(
+    manager: EntityManager,
+    paymentId: string,
+  ): Promise<number>;
+  // Saves NO_RESPONSE until saveStatusAnswer replaces it.
+  addStatusQuery(
+    manager: EntityManager,
+    payment: Payment,
+    retryNo: number,
+  ): Promise<void>;
+  saveStatusAnswer(
+    manager: EntityManager,
+    paymentId: string,
+    retryNo: number,
+    response: BillerResponse,
+  ): Promise<void>;
+  addCallback(
+    manager: EntityManager,
+    callback: BillerCallback,
+    result: {
+      paymentId: string | null;
+      isDuplicate: boolean;
+      correlationError: string | null;
+    },
+  ): Promise<void>;
 }
 
 export interface AuditPort {
@@ -52,5 +92,8 @@ export interface SettingsPort {
   getPaymentSettings(manager: EntityManager): Promise<{
     commissionRate: Decimal;
     callbackTimeoutMinutes: number;
+    billerTimeoutSeconds: number;
+    // Counted from the moment the payment became Unknown.
+    statusQueryMinutes: number[];
   }>;
 }

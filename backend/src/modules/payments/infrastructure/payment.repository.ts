@@ -59,14 +59,26 @@ export class PaymentRepository {
     return row && toPayment(row);
   }
 
-  // Held but not sent, or sent without any recorded answer.
-  async findInterrupted(before: Date): Promise<Payment[]> {
+  async findUnknown(): Promise<Payment[]> {
+    const rows = await this.manager.findBy(PaymentEntity, {
+      status: PaymentStatus.Unknown,
+    });
+    return rows.map(toPayment);
+  }
+
+  // Held but not sent, sent without any recorded answer, or accepted without a
+  // callback in time.
+  async findInterrupted(before: Date, now: Date): Promise<Payment[]> {
     const rows = await this.manager.findBy(PaymentEntity, [
       { status: PaymentStatus.FundsHeld, updatedAt: LessThan(before) },
       {
         status: PaymentStatus.SentToBiller,
         acceptedAt: IsNull(),
         sentAt: LessThan(before),
+      },
+      {
+        status: PaymentStatus.SentToBiller,
+        callbackDeadline: LessThan(now),
       },
     ]);
     return rows.map(toPayment);

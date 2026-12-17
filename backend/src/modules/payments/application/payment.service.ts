@@ -11,6 +11,7 @@ import {
 } from '../domain/payment-request.error';
 import { PaymentStatus } from '../domain/payment-status';
 import { PaymentRepository } from '../infrastructure/payment.repository';
+import { callBiller } from './call-biller';
 import { createPayment, findExistingPayment } from './create-payment';
 import {
   AccountsWalletPort,
@@ -25,6 +26,11 @@ export interface PayBillRequest extends PaymentRequestData {
   idempotencyKey: string;
   // The total the payer saw and accepted.
   confirmedTotal: Decimal;
+}
+
+export interface PaymentFailure {
+  paymentId: string;
+  error: unknown;
 }
 
 export class PaymentService {
@@ -71,16 +77,21 @@ export class PaymentService {
       : null;
   }
 
-  // Continues payments that a crash interrupted before the given time, which
-  // must be further back than the longest biller call. A payment that may have
-  // been sent becomes Unknown and is never sent twice. Returns the failures.
-  async recoverInterrupted(
-    before: Date,
-  ): Promise<{ paymentId: string; error: unknown }[]> {
+  // Continues payments that a crash interrupted, and stops waiting for late
+  // callbacks. A payment that may have been sent becomes Unknown and is never
+  // sent twice. Returns the failures.
+  async recoverInterrupted(now: Date): Promise<PaymentFailure[]> {
+    const { billerTimeoutSeconds } = await this.settings.getPaymentSettings(
+      this.manager,
+    );
     const interrupted = await new PaymentRepository(
       this.manager,
-    ).findInterrupted(before);
-    const failures: { paymentId: string; error: unknown }[] = [];
+    ).findInterrupted(
+      // Twice the limit, so a call in progress is not mistaken for a crash.
+      new Date(now.getTime() - 2 * billerTimeoutSeconds * 1000),
+      now,
+    );
+    const failures: PaymentFailure[] = [];
     for (const payment of interrupted) {
       try {
         if (payment.lifecycle.status === PaymentStatus.FundsHeld) {
@@ -97,57 +108,68 @@ export class PaymentService {
     return failures;
   }
 
-  // Safe to call again: only a payment that waits for a result can change.
   applyBillerResponse(
     paymentId: string,
     response: BillerResponse,
   ): Promise<Payment> {
-    return this.manager.transaction(async (manager) => {
-      const payment = await this.lock(manager, paymentId);
-      const { status } = payment.lifecycle;
-      if (
-        status !== PaymentStatus.SentToBiller &&
-        status !== PaymentStatus.Unknown
-      ) {
-        return payment;
-      }
+    return this.manager.transaction(async (manager) =>
+      this.applyTo(manager, await this.lock(manager, paymentId), response),
+    );
+  }
 
-      switch (response.outcome) {
-        case 'CONFIRMED':
+  // The caller must hold the lock on the payment. Safe to call again: only a
+  // payment that waits for a result can change.
+  async applyTo(
+    manager: EntityManager,
+    payment: Payment,
+    response: BillerResponse,
+  ): Promise<Payment> {
+    const { status } = payment.lifecycle;
+    if (
+      status !== PaymentStatus.SentToBiller &&
+      status !== PaymentStatus.Unknown
+    ) {
+      return payment;
+    }
+
+    switch (response.outcome) {
+      case 'CONFIRMED':
+        payment.billerReference ??= response.billerReference;
+        await this.complete(manager, payment);
+        break;
+      case 'REFUSED':
+        payment.failureReason = response.reason;
+        await this.changeStatus(manager, payment, 'fail', response.reason);
+        await this.wallet.release(manager, payment);
+        await this.changeStatus(
+          manager,
+          payment,
+          'markRefunded',
+          'Held funds released',
+        );
+        break;
+      case 'ACCEPTED':
+        if (status === PaymentStatus.SentToBiller && !payment.acceptedAt) {
           payment.billerReference ??= response.billerReference;
-          await this.complete(manager, payment);
-          break;
-        case 'REFUSED':
-          payment.failureReason = response.reason;
-          await this.changeStatus(manager, payment, 'fail', response.reason);
-          await this.wallet.release(manager, payment);
+          await this.markAccepted(manager, payment);
+        }
+        break;
+      case 'NO_RESPONSE':
+        if (
+          status === PaymentStatus.SentToBiller &&
+          (!payment.callbackDeadline || payment.callbackDeadline < new Date())
+        ) {
+          payment.unknownAt = new Date();
           await this.changeStatus(
             manager,
             payment,
-            'markRefunded',
-            'Held funds released',
+            'markUnknown',
+            'No answer from the biller',
           );
-          break;
-        case 'ACCEPTED':
-          if (status === PaymentStatus.SentToBiller && !payment.acceptedAt) {
-            payment.billerReference ??= response.billerReference;
-            await this.markAccepted(manager, payment);
-          }
-          break;
-        case 'NO_RESPONSE':
-          if (status === PaymentStatus.SentToBiller && !payment.acceptedAt) {
-            payment.unknownAt = new Date();
-            await this.changeStatus(
-              manager,
-              payment,
-              'markUnknown',
-              'No answer from the biller',
-            );
-          }
-          break;
-      }
-      return payment;
-    });
+        }
+        break;
+    }
+    return payment;
   }
 
   // One transaction: the payment, its checks and the hold are saved together.
@@ -224,7 +246,14 @@ export class PaymentService {
   private async send(payment: Payment): Promise<Payment> {
     // Saved before the call, so a crash never hides a payment that was sent.
     await this.markSent(payment.id);
-    return this.applyBillerResponse(payment.id, await this.submit(payment));
+    const { billerTimeoutSeconds } = await this.settings.getPaymentSettings(
+      this.manager,
+    );
+    const response = await callBiller(
+      () => this.biller.submitPayment(payment),
+      billerTimeoutSeconds,
+    );
+    return this.applyBillerResponse(payment.id, response);
   }
 
   private markSent(paymentId: string): Promise<void> {
@@ -238,15 +267,6 @@ export class PaymentService {
         'Sent to the biller',
       );
     });
-  }
-
-  private async submit(payment: Payment): Promise<BillerResponse> {
-    try {
-      return await this.biller.submitPayment(payment);
-    } catch {
-      // The biller may have received it, so this is not a refusal.
-      return { outcome: 'NO_RESPONSE' };
-    }
   }
 
   private async complete(
