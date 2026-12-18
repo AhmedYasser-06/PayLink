@@ -127,11 +127,9 @@ export class BillerAdminController {
   }
 }
 
-// ASSUMPTION: AuthGuard puts the logged-in account on request.user.
-// Change only this function if Person 1's guard stores it differently.
+// AuthGuard puts the logged-in account on request.account.
 function actorOf(req: unknown): string {
-  const user = (req as { user?: { accountId?: string; id?: string } }).user;
-  const id = user?.accountId ?? user?.id;
+  const id = (req as { account?: { id?: string } }).account?.id;
   if (!id) {
     throw new BadRequestException('No logged-in account on the request');
   }

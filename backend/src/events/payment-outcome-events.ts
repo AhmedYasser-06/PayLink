@@ -59,6 +59,9 @@ function toEvent(payment: Payment, billerName: string): DomainEvent {
     total: payment.amount.plus(payment.serviceFee).toFixed(2),
     occurredAt: new Date().toISOString(),
   };
+  if (payment.lifecycle.status === PaymentStatus.Unknown) {
+    return { type: 'payment.processing', ...base };
+  }
   return payment.lifecycle.status === PaymentStatus.Completed
     ? {
         type: 'payment.completed',

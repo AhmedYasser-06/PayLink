@@ -11,7 +11,11 @@ import { PaymentStatus } from '../domain/payment-status';
 import { PaymentController } from './payment.controller';
 
 // Real HTTP requests; the service and the login are fakes.
-const service = { payBill: jest.fn(), getPayment: jest.fn() };
+const service = {
+  payBill: jest.fn(),
+  getPayment: jest.fn(),
+  findWithHistory: jest.fn(),
+};
 
 @Module({
   controllers: [PaymentController],
@@ -20,7 +24,10 @@ const service = { payBill: jest.fn(), getPayment: jest.fn() };
     {
       provide: AccountsService,
       useValue: {
-        authenticate: async (token: string) => ({ id: token, role: 'customer' }),
+        authenticate: async (token: string) => ({
+          id: token,
+          role: token === 'support' ? 'support' : 'customer',
+        }),
       },
     },
   ],
@@ -129,6 +136,39 @@ describe('PaymentController', () => {
     expect(await response.json()).toMatchObject({
       code: 'IDEMPOTENCY_CONFLICT',
     });
+  });
+
+  it('lets only support find any payment with its history (FR-20)', async () => {
+    service.findWithHistory.mockResolvedValue({
+      payment,
+      history: [
+        {
+          previousStatus: null,
+          newStatus: 'Initiated',
+          changedAt: new Date('2026-12-17T10:00:00Z'),
+          reason: 'Payment requested',
+        },
+      ],
+    });
+    const asSupport = await fetch(`${url}/PL-1/history`, {
+      headers: { authorization: 'Bearer support' },
+    });
+    expect(asSupport.status).toBe(200);
+    expect(await asSupport.json()).toMatchObject({
+      reference: 'PL-1',
+      history: [{ from: null, to: 'Initiated', reason: 'Payment requested' }],
+    });
+
+    const asCustomer = await fetch(`${url}/PL-1/history`, {
+      headers: { authorization: `Bearer ${account}` },
+    });
+    expect(asCustomer.status).toBe(403);
+
+    service.findWithHistory.mockResolvedValue(null);
+    const missing = await fetch(`${url}/PL-9/history`, {
+      headers: { authorization: 'Bearer support' },
+    });
+    expect(missing.status).toBe(404);
   });
 
   it('returns a payment, or 404 when it is not visible', async () => {

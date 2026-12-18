@@ -33,6 +33,7 @@ describe('payment outcome events', () => {
     published = [];
     bus.subscribe('payment.completed', (e) => void published.push(e));
     bus.subscribe('payment.failed', (e) => void published.push(e));
+    bus.subscribe('payment.processing', (e) => void published.push(e));
     publisher = new PaymentOutcomePublisher(dataSource, bus);
   });
 
@@ -49,6 +50,15 @@ describe('payment outcome events', () => {
         billerName: 'ElectroCo',
         total: '352.50',
       }),
+    ]);
+  });
+
+  it('tells the customer that an Unknown payment is being processed', async () => {
+    await queuePaymentOutcome(manager, payment(PaymentStatus.Unknown));
+    await publisher.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent);
+
+    expect(published).toEqual([
+      expect.objectContaining({ type: 'payment.processing', total: '352.50' }),
     ]);
   });
 

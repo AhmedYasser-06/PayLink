@@ -14,15 +14,27 @@ Skeleton for the Phase 2 final report. Each section has an owner and a page budg
 | 8 | Who led what | Person 4 | 0.5 |
 | 9 | Limitations and future work | Person 3 | 1 |
 
-## 1. Introduction and scope — TODO Person 3
+## 1. Introduction and scope — Person 3
 
-- One paragraph on the problem: wallet, bill payment, simulated billers.
-- What we committed to and what we deferred (refunds of completed payments, NetCo batch), with links to `docs/requirements.md`.
+PayLink lets customers and agents pay electricity, water and mobile bills from an EGP wallet. It talks to three simulated billers with different protocols: ElectroCo (REST and JSON), AquaCo (XML) and TopUpNet (answers later by callback). The hard part is money: a payment must never be charged twice, a balance must never go below zero, and a payment whose biller does not answer must keep its money held until the result is known.
 
-## 2. Architecture overview — TODO Person 3, Person 4
+**Built:** every Must requirement in `docs/requirements.md`, including login and roles, the ledger wallet, the payment life cycle, fees, promotions and commissions, the three billers, callbacks, status queries, notifications, the audit log and reconciliation.
 
-- Modular monolith diagram: modules, the shared PostgreSQL database and logical table ownership (from `docs/architecture.md` §4).
-- ADR-001, ADR-002 and ADR-003: the final decision and one line on why (link `docs/adr/`).
+**Deferred:** refunds of completed payments (US-27, Could), the admin's daily totals (US-28, Could) and the NetCo batch file, which the brief marks as optional.
+
+## 2. Architecture overview — Person 3, with Person 4 for the evolution
+
+PayLink is one NestJS application, split into modules with their own layers, plus two workers that receive events through Redis. All modules share one PostgreSQL 17 database, and each table has one owning module.
+
+| Decision | Why | Record |
+|---|---|---|
+| Layered modular monolith | A payment changes the wallet, the payment and the fee records in one transaction | [ADR-001](adr/ADR-001-architecture-style.md) |
+| Direct calls for money, events for side effects | A failing SMS must never slow down or undo a payment | [ADR-002](adr/ADR-002-module-communication.md) |
+| One database, one owner per table | Normal transactions and foreign keys, with clear responsibility | [ADR-003](adr/ADR-003-data-ownership.md) |
+
+**How a payment works:** in one transaction, Payments checks the request, calculates the fee, runs the fraud checks and holds the money. It then calls the biller outside any transaction, and saves the result in a new transaction. If the biller does not answer within 10 seconds, the payment becomes `Unknown`, the money stays held, and the biller is asked again after 1, 5 and 15 minutes. Only Payments changes a payment's status; Reconciliation sends it evidence.
+
+The trade-offs for performance, availability and modifiability are in [quality-analysis.md](quality-analysis.md).
 - Phase 2 evolution (Person 4): Notifications and Reconciliation moved to event-driven workers over Redis pub/sub; the domain events (`payment.completed`, `payment.failed`, `settlement.file.received`, `reconciliation.report.ready`); a before/after diagram.
 - Quality attributes: measured results for the 100 payments/s load test, the biller outage test and audit coverage. TODO: insert numbers from the actual runs.
 
@@ -84,7 +96,9 @@ Tools: Claude Code 29, Gemini 6, ChatGPT 3, Claude (chat) 2, not recorded 2.
 
 **Lesson.** The AI is fast and confident, and "done" from it means "written", not "works". Every accepted entry above was run, tested or deployed by us first.
 
-TODO: one lesson from each of Person 1, 2 and 3.
+**Person 3 (Beshoy Robert):** AI was most useful for tests of rare situations that I would not have written myself: simultaneous callbacks, a crash in the middle of a payment, and a rollback. One of these tests showed that our first in-memory wallet could charge the same payment twice. That led us to store the wallet in PostgreSQL. AI was weakest when it filled a gap with its own assumption. It recommended RabbitMQ when Person 4 had already built Redis. It assumed that every TopUpNet callback contains our reference. And it wanted to reject a payment whose total changed, when the customer should confirm the new total instead. Of my 16 reviewed prompt log entries, I fixed 4 answers and rejected 1. My lesson: a passing test with fakes does not prove the whole system works, and every AI assumption needs a check against the brief or a teammate.
+
+TODO: one lesson from each of Person 1 and 2.
 
 ## 7. Change request evidence — TODO Person 2
 
@@ -102,6 +116,15 @@ Roles rotated between phases as the brief requires. TODO: add the Phase 1 roles.
 | Person 3 | Beshoy Robert | Payment processing (State), fees and commissions (Strategy), idempotency (TDD), ADRs and quality analysis | `backend/src/modules/payments/`, `backend/src/modules/fees/`, `docs/adr/` |
 | Person 4 | Ahmed Yasser | Events and Redis workers, notifications (Observer, retry TDD), audit, settings, Docker, CI/CD and deployment, integration of all modules, CLI | `backend/src/events/`, `notifications/`, `audit/`, `settings/`, `app.module.ts`, `.github/`, `scripts/`, `cli/` |
 
-## 9. Limitations and future work — TODO Person 3
+## 9. Limitations and future work — Person 3
 
-- What is still in memory or simulated, deferred features, and known risks (for example, Redis pub/sub loses events while a worker is down; the transactional outbox is not implemented).
+**Kept in memory, so lost on a restart:** the notifications in the worker, and admin changes to the settings. Both need database tables.
+
+**Known risks:**
+- Redis pub/sub loses an event if its worker is down, so a customer can miss a message. The money is not affected. A transactional outbox would fix this.
+- Wrong login attempts are not limited.
+- Our TopUpNet callback contract is an assumption, because the brief does not define it.
+- Reconciliation starts when staff upload a file, not on a nightly schedule. It assumes the file lists every payment of the day.
+- The 100 payments per second target and the biller outage test were not measured.
+
+**Deferred:** refunds of completed payments, the admin's daily totals and the NetCo batch file.
