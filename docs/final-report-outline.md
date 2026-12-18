@@ -97,8 +97,7 @@ Counted from `docs/prompt-log.md` on 2026-12-18. One entry can be both fixed and
 | Logged AI interactions | 9 | 45 | 54 |
 | Entries with a fixed answer | 3 | 15 | 18 |
 | Entries with a rejected suggestion | 1 | 3 | 4 |
-| Accepted with no correction | 6 | 27 | 33 |
-| Pending review | 0 | 1 | 1 |
+| Accepted with no correction | 6 | 28 | 34 |
 
 Tools: Claude Code 33, Claude 10, Gemini 6, ChatGPT 3, not recorded 2.
 
@@ -119,7 +118,7 @@ Tools: Claude Code 33, Claude 10, Gemini 6, ChatGPT 3, not recorded 2.
 - **Where it was wrong:** it invented what the brief does not define: the biller request and response formats, the AquaCo error codes, the TopUpNet callback fields, the ElectroCo v2 signing and the settlement file format. These are documented as assumptions in `docs/biller-contracts.md`. It wrote tests and code together, so the test-first order was staged with separate commits and is not a real red-green cycle. Our branch was built on an older `main`, and merging it caused conflicts that broke CI until PR #14.
 - **Lesson:** tell the AI to list what is missing before it writes code instead of filling the gaps, name the files it must not touch, and start every part from the latest `main`.
 
-**Person 3 (Payment Processing, Fees and Architecture).** Twenty Phase 2 prompt-log entries: 14 accepted (8 of them with limitations), 5 fixed, 1 rejected and 1 waiting for review (an entry can carry two verdicts).
+**Person 3 (Payment Processing, Fees and Architecture).** Twenty Phase 2 prompt-log entries: 15 accepted (8 of them with limitations), 5 fixed and 1 rejected (an entry can carry two verdicts).
 - **Where it helped:** tests for rare situations, such as simultaneous callbacks and crashes. A test of failed saving also showed that the in-memory wallet could capture a payment twice. Both refactorings (State, Strategy) kept the same tests green before and after: 61 and 16.
 - **Where it was wrong:** it recommended RabbitMQ when Person 4 had already built Redis (rejected). It wanted to reject a payment when the total changed, but the customer should confirm the new total. It assumed every TopUpNet callback contains our reference.
 - **Lesson:** passing tests with fakes do not prove the whole system works. We trusted the payment flow only after it ran against real PostgreSQL, the real wallet and the real settings.
