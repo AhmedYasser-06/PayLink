@@ -43,7 +43,7 @@ The trade-offs for performance, availability and modifiability are in [quality-a
 | Pattern | Problem it solves | Folder / file | Owner | Status |
 |---|---|---|---|---|
 | Chain of Responsibility | Fraud checks (blocked, limits, velocity) run in a fixed order with clear rejection reasons | `backend/src/accounts-wallet/payment-checks.ts` | Person 1 | Implemented, note in `docs/patterns/chain-of-responsibility.md` |
-| Adapter | Billers speak REST/JSON, XML and callbacks | `backend/src/modules/billers/infrastructure/*.adapter.ts` | Person 2 | Implemented; note `docs/adapter-and-factory.md` still needs the real AI prompt and answer |
+| Adapter | Billers speak REST/JSON, XML and callbacks | `backend/src/modules/billers/infrastructure/*.adapter.ts` | Person 2 | Implemented, note in `docs/adapter-and-factory.md` |
 | Factory | Pick the right biller adapter without branching in payments | `backend/src/modules/billers/infrastructure/biller-adapter.factory.ts` | Person 2 | Implemented; same note |
 | Strategy | Fixed, percentage and tiered fees plus the promotion override | `backend/src/modules/fees/domain/fee-strategy.ts` | Person 3 | Implemented, note in `docs/patterns/strategy-fee-calculation.md` |
 | State | Payment lifecycle allows only legal transitions | `backend/src/modules/payments/domain/payment-state.ts`, `payment-lifecycle.ts` | Person 3 | Implemented, note in `docs/patterns/state-payment-lifecycle.md` |
