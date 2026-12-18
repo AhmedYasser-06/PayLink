@@ -31,7 +31,7 @@ Stop it with `docker compose down`. Add `-v` to also delete the database volume 
 | `db` | internal | PostgreSQL 17 |
 | `redis` | internal | Message broker (Redis pub/sub) for domain events |
 | `notifications-worker` | none | Sends simulated SMS, email and push on `payment.completed` / `payment.failed` |
-| `reconciliation-worker` | none | Reacts to `settlement.file.received` and publishes `reconciliation.report.ready`. The comparison itself is a placeholder until Person 2 plugs in the real handler |
+| `reconciliation-worker` | none | Reacts to `settlement.file.received` and publishes `reconciliation.report.ready`. It compares the file with the payments through `ReconciliationService` |
 | mock billers | not yet in compose | Simulated ElectroCo, AquaCo and TopUpNet. Owned by Person 2 |
 
 When `REDIS_URL` is set, events go through Redis; when it is unset (for example in unit tests), they use an in-process event bus. Under compose the app sets `NOTIFICATIONS_SUBSCRIBE=false`, so only the worker sends notifications; because notifications are kept in the worker's memory, `GET /notifications` on the API returns `[]` there until notifications are stored in the database.
