@@ -39,15 +39,34 @@ Adding a biller = one adapter class + one line in the factory map + database row
 (or the admin API). The ElectroCo v2 change touched only the ElectroCo adapter, its mock and
 configuration (see `docs/change-request-electroco-v2.md`).
 
-## 4. AI refactoring record (fill in with YOUR real prompt and answer)
-- **Prompt I used:** (paste it here, with role, context, constraints, output format)
-- **What the AI answered:** (2 to 3 lines)
-- **My critique:** (what was wrong, unnecessary or risky). Points you can check in the code and keep if true:
-  - the factory map is hard-coded, so a new biller still needs a code change and a deploy;
-  - default URLs (`http://electroco:4000`) are in `billers.module.ts`; they should only come from configuration;
-  - the biller formats and v2 signing rule are assumptions, not an instructor contract;
-  - mapping "unclear" to Unknown, not Failed, was the key safety decision.
-- **Verdict:** (accepted / fixed / rejected, and why)
+## 4. AI refactoring record
+
+**First version (Person 2, Claude).** The adapters and the factory were written with Claude, as the commit messages say (`b03a35c`, `97db85a`). Person 2's prompt was not saved, so it is not quoted here.
+
+**Review and refactoring (Person 3, Claude Code, 2026-12-18).** The prompt asked the AI to review this pattern and improve it only where there is a real problem. The full prompt is in [task-16-adapter-and-factory.md](prompts/task-16-adapter-and-factory.md).
+
+**What the AI answered.** The adapters were sound: each one turns its biller's protocol into one `BillerResponse`, and an unclear answer becomes `NO_RESPONSE`, never a refusal. It found one real problem: `billers.module.ts` created three separate factories, one for payments, one for the bill inquiry and one for the admin API, and each read the configuration again. It changed this to one shared factory. It kept the default URLs, because Docker Compose depends on them.
+
+Code before:
+
+```ts
+function createFactory(): BillerAdapterFactory {
+  return new BillerAdapterFactory({ /* the three URLs */ });
+}
+// called in three places: new BillerRouter(createFactory(), ...),
+// new CatalogService(..., createFactory()) and (key) => createFactory().has(key)
+```
+
+Code after:
+
+```ts
+let factory: BillerAdapterFactory | undefined;
+function sharedFactory(): BillerAdapterFactory {
+  return (factory ??= new BillerAdapterFactory({ /* the three URLs */ }));
+}
+```
+
+**Person 3's critique.** The most important decision in the AI's design was right: an unclear answer becomes `NO_RESPONSE`, never a refusal, because a refusal returns the customer's money. The review found only one small problem, the three factories. It left two risks. First, the default URLs stay in the code: if the configuration is missing in production, the app quietly calls the Docker Compose names instead of failing at start. Second, the factory map is fixed in the code, so a biller with a new protocol still needs a new adapter and a deploy. That is acceptable for hard case 8, but it is not configuration only. Also, the biller formats and the ElectroCo v2 signature are our own assumptions, because the brief does not give a contract.
 
 ## 5. Pattern to folder table
 | Pattern | Folders |

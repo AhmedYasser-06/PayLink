@@ -1,18 +1,19 @@
 # Quality Analysis: Performance, Availability and Modifiability
 
-This page evaluates the layered modular monolith chosen in [ADR-001](adr/ADR-001-architecture-style.md). It is based on the code of 2026-12-17, mainly Payments and Fees. **No load test or outage test of the full system has been done**, because the modules are not integrated yet.
+This page evaluates the layered modular monolith chosen in [ADR-001](adr/ADR-001-architecture-style.md). It is based on the code of 2026-12-17, mainly Payments and Fees. Measured on 2026-12-18 on one laptop, without Docker: see [loadtest/README.md](../loadtest/README.md).
 
 ## Performance
 
-**Target:** 100 payments per second for one minute. **Not measured.**
+**Target:** 100 payments per second for one minute. **Met:** 6001 payments in one minute, all completed, 95% answered within 27 ms, on one laptop.
 
 - **Helps:** modules call each other in memory. No database transaction stays open during a biller call, so a slow biller does not block database connections.
 - **Limits:** a normal payment needs three short write transactions. Payments from the same wallet must wait for each other, so a busy agent is slower than many separate customers. Balances are added up from the ledger, which takes longer as a wallet's history grows.
-- **Next step:** run a k6 test against the mock billers once the system is integrated. Count accepted and completed payments separately, because TopUpNet answers later.
+- **Found by the test:** the app hung after 30 seconds, because saving a payment waited for a second database connection. This is fixed.
+- **Next step:** repeat the test in Docker Compose with Redis, and with TopUpNet, which answers later.
 
 ## Availability
 
-**Target:** an outage of one biller does not stop payments to the others. **Not tested with real billers.**
+**Target:** an outage of one biller does not stop payments to the others. **Met with the mock billers:** while AquaCo did not answer, 5401 ElectroCo payments completed, and 95% were answered within 30 ms. The 600 AquaCo payments became `Unknown` with their money held.
 
 - **Helps:** a biller call stops after 10 seconds, and the payment becomes `Unknown` with the money held. After a crash, a job can continue unfinished payments from the database, and never sends a payment again if it may already have been sent. This is tested, but the job does not run in the application yet.
 - **Limits:** one application and one database mean that a failure of either stops everything. The job checks payments one at a time, so many unanswered payments to one biller delay the checks for the others.

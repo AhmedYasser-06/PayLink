@@ -17,6 +17,9 @@ function payment(status: PaymentStatus, failureReason: string | null = null): Pa
   } as unknown as Payment;
 }
 
+// Publishing runs after afterTransactionCommit returns.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 describe('payment outcome events', () => {
   let runner: QueryRunner;
   let manager: EntityManager;
@@ -42,6 +45,7 @@ describe('payment outcome events', () => {
 
     expect(published).toHaveLength(0);
     await publisher.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent);
+    await settle();
     expect(published).toEqual([
       expect.objectContaining({
         type: 'payment.completed',
@@ -56,6 +60,7 @@ describe('payment outcome events', () => {
   it('tells the customer that an Unknown payment is being processed', async () => {
     await queuePaymentOutcome(manager, payment(PaymentStatus.Unknown));
     await publisher.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent);
+    await settle();
 
     expect(published).toEqual([
       expect.objectContaining({ type: 'payment.processing', total: '352.50' }),
@@ -66,9 +71,23 @@ describe('payment outcome events', () => {
     await queuePaymentOutcome(manager, payment(PaymentStatus.Refunded, 'Bill already paid'));
     await publisher.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent);
     await publisher.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent);
+    await settle();
 
     expect(published).toEqual([
       expect.objectContaining({ type: 'payment.failed', reason: 'Bill already paid' }),
     ]);
+  });
+
+  // Found by the load test: all connections waited for each other.
+  it('lets the transaction finish while the database is busy', async () => {
+    const busy = new PaymentOutcomePublisher(
+      { query: () => new Promise(() => {}) } as unknown as DataSource,
+      new InProcessEventBus(),
+    );
+    await queuePaymentOutcome(manager, payment(PaymentStatus.Completed));
+
+    await expect(
+      busy.afterTransactionCommit({ queryRunner: runner } as TransactionCommitEvent),
+    ).resolves.toBeUndefined();
   });
 });

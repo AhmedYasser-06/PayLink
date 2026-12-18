@@ -14,12 +14,15 @@ import { BillerAdminController } from './presentation/biller-admin.controller';
 import { CatalogController } from './presentation/catalog.controller';
 import { TopUpNetCallbackController } from './presentation/topupnet-callback.controller';
 
-function createFactory(): BillerAdapterFactory {
-  return new BillerAdapterFactory({
+// One factory for the whole app, built from the configuration on first use.
+// The defaults are the Docker Compose service names.
+let factory: BillerAdapterFactory | undefined;
+function sharedFactory(): BillerAdapterFactory {
+  return (factory ??= new BillerAdapterFactory({
     electroco: process.env.ELECTROCO_URL ?? 'http://electroco:4000',
     aquaco: process.env.AQUACO_URL ?? 'http://aquaco:4000',
     topupnet: process.env.TOPUPNET_URL ?? 'http://topupnet:4000',
-  });
+  }));
 }
 
 // The ports Payments needs. Pass it to PaymentsModule.register.
@@ -35,7 +38,7 @@ export class BillerIntegrationModule {
           provide: BILLER,
           inject: [DataSource],
           useFactory: (dataSource: DataSource) =>
-            new BillerRouter(createFactory(), async (billerId) => {
+            new BillerRouter(sharedFactory(), async (billerId) => {
               const [row] = await dataSource.query(
                 `SELECT adapter_key FROM billers WHERE biller_id = $1`,
                 [billerId],
@@ -65,7 +68,7 @@ export class BillerApiModule {
           provide: CatalogService,
           inject: [DataSource],
           useFactory: (dataSource: DataSource) =>
-            new CatalogService(dataSource.manager, createFactory()),
+            new CatalogService(dataSource.manager, sharedFactory()),
         },
       ],
     };
@@ -92,7 +95,7 @@ export class BillerAdminModule {
           useFactory: (dataSource: DataSource) =>
             new BillerAdminService(
               dataSource.manager,
-              (key) => createFactory().has(key),
+              (key) => sharedFactory().has(key),
               audit,
             ),
         },

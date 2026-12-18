@@ -36,14 +36,14 @@ PayLink is one NestJS application, split into modules with their own layers, plu
 
 The trade-offs for performance, availability and modifiability are in [quality-analysis.md](quality-analysis.md).
 - Phase 2 evolution (Person 4): Notifications and Reconciliation moved to event-driven workers over Redis pub/sub; the domain events (`payment.completed`, `payment.failed`, `settlement.file.received`, `reconciliation.report.ready`); a before/after diagram.
-- Quality attributes: measured results for the 100 payments/s load test, the biller outage test and audit coverage. TODO: insert numbers from the actual runs.
+- Quality attributes, measured on one laptop without Docker ([loadtest/README.md](../loadtest/README.md)): 6001 payments in one minute at 100 a second, all completed, 95% within 27 ms; while AquaCo did not answer, ElectroCo payments were unaffected and the AquaCo payments stayed `Unknown` with their money held. Every ledger entry has an audit record.
 
 ## 3. Pattern catalogue — TODO each owner
 
 | Pattern | Problem it solves | Folder / file | Owner | Status |
 |---|---|---|---|---|
-| Chain of Responsibility | Fraud checks (blocked, limits, velocity) run in a fixed order with clear rejection reasons | `backend/src/accounts-wallet/payment-checks.ts` | Person 1 | Implemented; pattern note missing |
-| Adapter | Billers speak REST/JSON, XML and callbacks | `backend/src/modules/billers/infrastructure/*.adapter.ts` | Person 2 | Implemented; note `docs/adapter-and-factory.md` still needs the real AI prompt and answer |
+| Chain of Responsibility | Fraud checks (blocked, limits, velocity) run in a fixed order with clear rejection reasons | `backend/src/accounts-wallet/payment-checks.ts` | Person 1 | Implemented, note in `docs/patterns/chain-of-responsibility.md` |
+| Adapter | Billers speak REST/JSON, XML and callbacks | `backend/src/modules/billers/infrastructure/*.adapter.ts` | Person 2 | Implemented, note in `docs/adapter-and-factory.md` |
 | Factory | Pick the right biller adapter without branching in payments | `backend/src/modules/billers/infrastructure/biller-adapter.factory.ts` | Person 2 | Implemented; same note |
 | Strategy | Fixed, percentage and tiered fees plus the promotion override | `backend/src/modules/fees/domain/fee-strategy.ts` | Person 3 | Implemented, note in `docs/patterns/strategy-fee-calculation.md` |
 | State | Payment lifecycle allows only legal transitions | `backend/src/modules/payments/domain/payment-state.ts`, `payment-lifecycle.ts` | Person 3 | Implemented, note in `docs/patterns/state-payment-lifecycle.md` |
@@ -51,11 +51,32 @@ The trade-offs for performance, availability and modifiability are in [quality-a
 
 For each pattern, half a page: the problem, the code before, the AI prompt and answer, our critique and the final code (as the brief requires).
 
-## 4. Tests and coverage results — TODO Person 1
+## 4. Tests and coverage results — Person 1
 
-- Test counts per module and the CI coverage report (target 70%+ line coverage on domain logic). TODO: paste numbers from the `main` CI run, with its link.
-- The eight hard cases from `docs/architecture.md` §11: one row each with the test name and pass/fail.
-- TDD evidence: commit links showing test-first commits for at least three features (Person 1 already has `wallet-concurrency.spec.ts` before its implementation on `person1-phase2`).
+**Results.** The pipeline runs every test on PostgreSQL 17 on each push. On PR #16 it ran 388 tests: all passed and 1 Redis test was skipped. Line coverage of the domain logic was 91.1%, above the required 70%.
+
+**The eight hard cases**
+
+| # | Hard case | Test | Result |
+|---|---|---|---|
+| 1 | Same payment twice | `payments.module.integration.spec.ts`: "case 1", also after a rollback | Passed |
+| 2 | Biller answers after 12 seconds | `payments.module.integration.spec.ts`: "case 2"; the message in `payment-outcome-events.spec.ts` | Passed |
+| 3 | Biller refuses | `payments.module.integration.spec.ts`: "case 3"; the SMS in `notification.service.spec.ts` | Passed |
+| 4 | Two payments, money for one | `payments.module.integration.spec.ts`: "case 4" | Passed |
+| 5 | SMS provider down | `notification-retry.spec.ts`: "hard case #5" | Passed |
+| 6 | Callback received twice | `payments.module.integration.spec.ts`: "case 6" | Passed |
+| 7 | Failed payment in the settlement file | `compare.spec.ts`: "Hard case 7" | Passed |
+| 8 | A new biller | `new-biller.spec.ts` | Passed |
+
+**TDD evidence: the failing test was committed before the code**
+
+| Feature | Test | Code | Cleanup |
+|---|---|---|---|
+| Payment idempotency (Person 3) | `9433535` | `994f8a0` | `e8107ce` |
+| Wallet concurrency (Person 1) | `9c154e4` | `431e86f` | `b106150` |
+| Notification retries (Person 4) | `32a51ac` | `94e06f0` | `a60162b` |
+| Biller response normalization (Person 2) | `1f3d7b8` | `b03a35c` | none |
+| Audit of every ledger movement (Person 4) | `6b73bf0` | `32c0bdf` | none |
 
 ## 5. CI/CD pipeline and deployment — Person 4
 
@@ -100,10 +121,27 @@ Tools: Claude Code 29, Gemini 6, ChatGPT 3, Claude (chat) 2, not recorded 2.
 
 TODO: one lesson from each of Person 1 and 2.
 
-## 7. Change request evidence — TODO Person 2
+## 7. Change request evidence — Person 2
 
-- The change request from the brief (for example ElectroCo v2 or adding a new biller): what changed, which files were touched and the commit/PR links.
-- Proof that only the integration module and configuration changed (hard case 8): `git diff --stat` for the change.
+**ElectroCo API v2** renamed its fields, moved amounts from pounds to piasters and requires every request to be signed. The change is commit `97db85a`; the details are in [change-request-electroco-v2.md](change-request-electroco-v2.md).
+
+`git show --stat 97db85a`:
+
+```text
+ backend/src/modules/billers/domain/biller-response.spec.ts      |  4 +-
+ backend/src/modules/billers/domain/biller-response.ts           | 10 ++--
+ backend/src/modules/billers/infrastructure/biller-adapters.spec.ts | 19 ++++++-
+ backend/src/modules/billers/infrastructure/electroco.adapter.ts | 60 +++++++++++++++-------
+ docker-compose.yml                                              |  2 +
+ docs/biller-contracts.md                                        | 14 +++--
+ docs/change-request-electroco-v2.md                             | 23 +++++++++
+ mocks/biller-mock.js                                            | 24 +++++----
+ 8 files changed, 116 insertions(+), 40 deletions(-)
+```
+
+Only the ElectroCo adapter, its response normalization, its tests, the mock, the configuration and the documentation changed. Payments, Fees, the wallet and the other adapters did not: Payments still works in pounds through `BillerPort`, and only the adapter converts to piasters.
+
+**A new biller (hard case 8):** a biller that uses an existing protocol needs only a database row and a URL. A new protocol needs one adapter class and one line in `biller-adapter.factory.ts`. `new-biller.spec.ts` shows a payment to a new biller going through configuration only.
 
 ## 8. Who led what — Person 4
 
@@ -125,6 +163,6 @@ Roles rotated between phases as the brief requires. TODO: add the Phase 1 roles.
 - Wrong login attempts are not limited.
 - Our TopUpNet callback contract is an assumption, because the brief does not define it.
 - Reconciliation starts when staff upload a file, not on a nightly schedule. It assumes the file lists every payment of the day.
-- The 100 payments per second target and the biller outage test were not measured.
+- The load and outage tests ran on one laptop without Docker or Redis, not on the deployed stack.
 
 **Deferred:** refunds of completed payments, the admin's daily totals and the NetCo batch file.
