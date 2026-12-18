@@ -108,4 +108,6 @@ The velocity handler no longer blocks the account itself. It returns `blockAccou
 
 ## 6. Critique
 
-_Person 1 and Person 3 write their own critique of the AI's answers here._
+**Person 3 (on the refactoring).** The AI kept the four checks and their order, which was right. But the new design depends on the caller locking the account before it reads the facts. If a future caller forgets the lock, two payments at the same moment can both pass the daily limit, and only a test catches this, not the compiler. It was also an AI choice to count rejected payments toward the velocity rule; that is stricter than counting only completed ones, and the brief does not say which is right. The stateless chain is easier to test, but each check is now very small, so the pattern mostly adds structure rather than removing code.
+
+**Person 1 (on the first version):** _to be added by Person 1._
