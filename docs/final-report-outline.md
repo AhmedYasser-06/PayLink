@@ -84,12 +84,35 @@ Tools: Claude Code 29, Gemini 6, ChatGPT 3, Claude (chat) 2, not recorded 2.
 
 **Lesson.** The AI is fast and confident, and "done" from it means "written", not "works". Every accepted entry above was run, tested or deployed by us first.
 
-TODO: one lesson from each of Person 1, 2 and 3.
+**Person 2 (Biller Integration and Reconciliation).** Eight prompt-log entries, one per part: tables and normalization, adapters, factory, mocks and APIs, ElectroCo v2, reconciliation and admin billers. Each part had its own prompt, tests and commit.
+- **Where it helped:** one part at a time kept the ElectroCo v2 change small and provable: 8 files, all in the biller module, its mock and configuration (section 7).
+- **Where it was wrong:** it invented what the brief does not define: the biller request and response formats, the AquaCo error codes, the TopUpNet callback fields, the ElectroCo v2 signing and the settlement file format. These are documented as assumptions in `docs/biller-contracts.md`. It wrote tests and code together, so the test-first order was staged with separate commits and is not a real red-green cycle. Our branch was built on an older `main`, and merging it caused conflicts that broke CI until PR #14.
+- **Lesson:** tell the AI to list what is missing before it writes code instead of filling the gaps, name the files it must not touch, and start every part from the latest `main`.
 
-## 7. Change request evidence — TODO Person 2
+TODO: one lesson from each of Person 1 and Person 3 (Person 3's text is in `docs/report/person3-contribution.md`).
 
-- The change request from the brief (for example ElectroCo v2 or adding a new biller): what changed, which files were touched and the commit/PR links.
-- Proof that only the integration module and configuration changed (hard case 8): `git diff --stat` for the change.
+## 7. Change request evidence — Person 2
+
+**The change.** ElectroCo announced API v2: field names change, amounts move from pounds to piasters and every request is signed. We absorbed it in one commit, `97db85a` (2026-12-17, branch `Andrew`, merged into `main` with merge commit `e6f0c22`). The v2 contract is our own assumption, because the brief only summarizes it (`docs/biller-contracts.md`).
+
+**Files changed** (`git show --stat 97db85a`: 8 files, 116 insertions, 40 deletions):
+
+| File | What changed |
+|---|---|
+| `backend/src/modules/billers/infrastructure/electroco.adapter.ts` | v2 paths and fields, piasters, HMAC-SHA256 signature |
+| `backend/src/modules/billers/domain/biller-response.ts` | `normalizeElectroCo` reads the v2 fields (the AquaCo and TopUpNet functions in the file are unchanged) |
+| `backend/src/modules/billers/domain/biller-response.spec.ts` | v2 normalization tests |
+| `backend/src/modules/billers/infrastructure/biller-adapters.spec.ts` | v2 tests: signed request, piasters |
+| `mocks/biller-mock.js` | the ElectroCo mock speaks v2 and checks the signature |
+| `docker-compose.yml` | `ELECTROCO_SECRET` for the app and the mock |
+| `docs/biller-contracts.md` | v2 contract |
+| `docs/change-request-electroco-v2.md` | the change request note |
+
+**Not changed.** Payments, fees, wallet, notifications, audit, settings, and the AquaCo and TopUpNet adapters. Payments still works in pounds through `BillerPort`: only the ElectroCo adapter converts to piasters.
+
+**Proof for hard case 8.** `git show --stat 97db85a` lists only the files above, and every one is in the biller module, the mock, the configuration or the docs. To check it again: `git diff --name-only 97db85a~1 97db85a`. For a new biller, the change is one adapter, one line in `biller-adapter.factory.ts` and database rows.
+
+**Limits.** The v2 signing and field names were not given by the instructors. We tested v2 against our own mock, not a real ElectroCo service. There is no PR number for this change, because the `Andrew` branch was merged directly.
 
 ## 8. Who led what — Person 4
 
