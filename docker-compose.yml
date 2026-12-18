@@ -25,6 +25,10 @@ services:
     ports:
       - "3000:3000"
     environment:
+      DATABASE_URL: postgres://paylink:paylink@db:5432/paylink # local development only
+      ADMIN_EMAIL: admin@paylink.local # first admin, local development only
+      ADMIN_PHONE: "+201000000000"
+      ADMIN_PASSCODE: local-admin-passcode
       REDIS_URL: redis://redis:6379
       NOTIFICATIONS_SUBSCRIBE: "false" # notifications-worker is the only notification subscriber
       ELECTROCO_SECRET: local-only-secret # local development only

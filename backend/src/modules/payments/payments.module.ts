@@ -1,5 +1,6 @@
 import { DynamicModule, Module, ModuleMetadata } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { queuePaymentOutcome } from '../../events/payment-outcome-events';
 import { SettingsService } from '../../settings/settings.service';
 import { PaymentFollowUpService } from './application/payment-follow-up.service';
 import { PaymentJobs } from './application/payment-jobs';
@@ -53,6 +54,7 @@ export class PaymentsModule {
               biller,
               audit,
               settings,
+              queuePaymentOutcome,
             ),
         },
         {
