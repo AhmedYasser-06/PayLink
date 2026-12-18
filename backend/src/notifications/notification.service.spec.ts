@@ -72,6 +72,22 @@ describe('NotificationService', () => {
     expect(push.sent).toEqual(sms.sent);
   });
 
+  it('tells the customer that a payment without an answer is still being processed', async () => {
+    const { bus, sms, push } = setup();
+
+    await bus.publish({
+      type: 'payment.processing',
+      paymentId: 'pay-3',
+      customerId: 'acc-1',
+      billerName: 'ElectroCo',
+      total: '352.50',
+      occurredAt: '2026-12-17T10:00:00.000Z',
+    });
+
+    expect(sms.sent[0]).toContain('is still being processed');
+    expect(push.sent).toEqual(sms.sent);
+  });
+
   it('lists only the notifications of the requested recipient', async () => {
     const { bus, service } = setup();
 

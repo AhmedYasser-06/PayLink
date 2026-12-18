@@ -30,9 +30,17 @@ export class PaymentOutcomePublisher implements EntitySubscriberInterface {
     private readonly bus: EventBus,
   ) {}
 
-  async afterTransactionCommit({ queryRunner }: TransactionCommitEvent): Promise<void> {
+  afterTransactionCommit({ queryRunner }: TransactionCommitEvent): Promise<void> {
     const payments = (queryRunner.data[QUEUE] ?? []) as Payment[];
     delete queryRunner.data[QUEUE];
+    // Not awaited: the transaction still holds its connection here, and the
+    // biller lookup needs another one. Under load every connection would wait
+    // for a free one, and the whole app would hang.
+    void this.publish(payments);
+    return Promise.resolve();
+  }
+
+  private async publish(payments: Payment[]): Promise<void> {
     for (const payment of payments) {
       // The payment is already saved; nothing here may fail the request.
       try {
@@ -59,6 +67,9 @@ function toEvent(payment: Payment, billerName: string): DomainEvent {
     total: payment.amount.plus(payment.serviceFee).toFixed(2),
     occurredAt: new Date().toISOString(),
   };
+  if (payment.lifecycle.status === PaymentStatus.Unknown) {
+    return { type: 'payment.processing', ...base };
+  }
   return payment.lifecycle.status === PaymentStatus.Completed
     ? {
         type: 'payment.completed',

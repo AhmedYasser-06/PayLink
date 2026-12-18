@@ -44,6 +44,36 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Conflict' }
+  /payments/{reference}/history:
+    get:
+      summary: Find any payment and its full status history (support, admin)
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The payment and every change of its status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Payment'
+                  - type: object
+                    properties:
+                      history:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            from: { type: string, nullable: true }
+                            to: { type: string }
+                            at: { type: string, format: date-time }
+                            reason: { type: string }
+        '401': { description: Not logged in }
+        '403': { description: Not support or admin }
+        '404': { description: Not found }
   /payments/{reference}:
     get:
       summary: Get a payment as its payer or beneficiary

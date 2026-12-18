@@ -51,6 +51,9 @@ export class NotificationService implements OnModuleInit {
     this.bus.subscribe('payment.failed', (e) =>
       this.notify(e.customerId, 'payment.failed', templates['payment.failed'](e)),
     );
+    this.bus.subscribe('payment.processing', (e) =>
+      this.notify(e.customerId, 'payment.processing', templates['payment.processing'](e)),
+    );
   }
 
   listFor(recipientId: string): Notification[] {
